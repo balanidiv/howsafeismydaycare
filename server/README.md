@@ -61,13 +61,15 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 **Web service**
 
 - Root directory: repository root (Dockerfile copies `server/`, `grade.js`, `styles.css`)
-- Builder: Dockerfile at `server/Dockerfile` (`railway.json` at the repo root)
-- Start: Dockerfile `CMD` (`node dist/web.js`)
+- Config-as-code: `railway.json` at the repo root
+- Builder: Dockerfile at `server/Dockerfile`
+- Start: `node dist/web.js` (image workdir `/app/server`)
 - Healthcheck: `/health`
 
 **Cron service** (separate Railway service, same image/repo)
 
-- Start command: `node dist/refresh.js` (working directory `/app/server` if using this Dockerfile as-is)
+- Config-as-code: `server/railway.cron.json` (do not reuse the root `railway.json` — that file’s `/health` check is for the web process)
+- Start: `node dist/refresh.js` (no healthcheck)
 - Cron schedule: `0 11 * * *` (11:00 UTC, after Texas SODA’s ~10:00 UTC daily load)
 - One-shot: the process exits when the refresh (and optional digest) finishes
 
@@ -82,7 +84,7 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
 | `PORT` | no | Default `3000` |
 | `SODA_DELAY_MS` | no | Default `1000` (robots crawl-delay) |
-| `TOKEN_SECRET` | no | HMAC secret for stable unsubscribe tokens; falls back to `DATABASE_URL` |
+| `TOKEN_SECRET` | required if alerts are on | HMAC secret for stable unsubscribe tokens. Required at startup when `RESEND_API_KEY` and `ALERTS_FROM` are set; no `DATABASE_URL` fallback |
 
 Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv `--city=AUSTIN --limit=25 --no-alerts`.
 

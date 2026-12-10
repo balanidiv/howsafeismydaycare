@@ -3,6 +3,7 @@ import express from "express";
 import type pg from "pg";
 import {
   alertsConfigured,
+  assertAlertSecrets,
   MCP_RATE_MAX,
   MCP_RATE_WINDOW_MS,
   port,
@@ -34,6 +35,7 @@ export function createApp(
   env: NodeJS.ProcessEnv = process.env,
   deps: { db?: pg.Pool } = {}
 ) {
+  assertAlertSecrets(env);
   const app = express();
   app.set("trust proxy", 1);
   app.disable("x-powered-by");

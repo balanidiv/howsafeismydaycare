@@ -32,6 +32,8 @@ export const UPSERT_CHUNK = 200;
 export const LOOKUP_CHUNK = 1_000;
 export const LAST_SEEN_CHUNK = 500;
 export const CRON_SCHEDULE = "0 11 * * *";
+export const MARK_REMOVED_MIN_RATIO = 0.8;
+export const REFRESH_LOCK = 592817404;
 
 export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -48,6 +50,12 @@ export function sodaDelayMs(env: NodeJS.ProcessEnv = process.env): number {
 
 export function alertsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.RESEND_API_KEY && env.ALERTS_FROM);
+}
+
+export function assertAlertSecrets(env: NodeJS.ProcessEnv = process.env): void {
+  if (alertsConfigured(env) && !env.TOKEN_SECRET) {
+    throw new Error("TOKEN_SECRET is required when RESEND_API_KEY and ALERTS_FROM are set");
+  }
 }
 
 export function hhscRecordUrl(operationId: string): string {

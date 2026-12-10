@@ -6,7 +6,7 @@ import {
   handleSearchFacilities,
 } from "../src/mcp.js";
 import { createRateLimiter } from "../src/rateLimit.js";
-import type { FacilityRow } from "../src/queries.js";
+import { listRecentViolations, type FacilityRow } from "../src/queries.js";
 
 const facility: FacilityRow = {
   operation_id: "95997",
@@ -130,6 +130,25 @@ test("get_facility_record includes official URL, parent words, and our grade not
 test("get_facility_record 404s as not_found", async () => {
   const rec = await handleGetFacilityRecord(fakeDb(), "missing");
   assert.equal((rec as { error: string }).error, "not_found");
+});
+
+test("listRecentViolations filters and sorts on inspection activity_date, not last_seen", async () => {
+  let sql = "";
+  let params: unknown[] = [];
+  const db = {
+    query: async (q: string, p: unknown[] = []) => {
+      sql = q;
+      params = p;
+      return { rows: [] };
+    },
+  };
+  await listRecentViolations(db as never, { since: "2024-06-01T00:00:00Z", limit: 10 });
+  assert.equal(sql.includes("v.last_seen"), false);
+  assert.equal(sql.includes("last_seen"), false);
+  assert.match(sql, /activity_date/);
+  assert.match(sql, /first_seen/);
+  assert.match(sql, /LEFT JOIN inspections/i);
+  assert.ok(params.includes("2024-06-01T00:00:00Z"));
 });
 
 test("list_recent_violations maps native severity to parent words", async () => {

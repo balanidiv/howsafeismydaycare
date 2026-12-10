@@ -1,6 +1,14 @@
 import { closePool, getPool, withClient } from "./db.js";
 import { migrate } from "./migrate.js";
-import { DATASETS, daycareTypeWhere, sodaDelayMs } from "./config.js";
+import {
+  assertAlertSecrets,
+  DATASETS,
+  DAYCARE_TYPES,
+  daycareTypeWhere,
+  MARK_REMOVED_MIN_RATIO,
+  REFRESH_LOCK,
+  sodaDelayMs,
+} from "./config.js";
 import { paginateByIds, paginateSoda, type FetchLike, type SleepFn } from "./soda.js";
 import { markMissing, upsertFacilities, upsertInspections, upsertViolations } from "./upsert.js";
 import { sendAlertDigest } from "./alerts.js";
@@ -25,8 +33,19 @@ export type RefreshResult = {
   inspections: number;
   violations: number;
   events: number;
+  skipped?: boolean;
+  reason?: string;
   alerts?: { skipped?: boolean; sent?: number; queued?: number; failed?: number; reason?: string };
 };
+
+export function pullLooksComplete(
+  pulledCount: number,
+  activeCount: number,
+  ratio = MARK_REMOVED_MIN_RATIO
+): boolean {
+  if (activeCount <= 0) return true;
+  return pulledCount >= activeCount * ratio;
+}
 
 function operationsWhere(city?: string): string {
   const type = daycareTypeWhere();
@@ -45,12 +64,48 @@ function inOpSet(
 }
 
 export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshResult> {
+  assertAlertSecrets();
   await migrate();
   const pool = getPool();
   const delayMs = opts.delayMs ?? sodaDelayMs();
   const appToken = opts.appToken ?? process.env.SODA_APP_TOKEN;
   const seenAt = new Date();
+  const lockClient = await pool.connect();
+  try {
+    const locked = await lockClient.query("SELECT pg_try_advisory_lock($1) AS ok", [REFRESH_LOCK]);
+    if (!locked.rows[0].ok) {
+      console.warn("refresh already running; skipping");
+      return {
+        runId: 0,
+        facilities: 0,
+        inspections: 0,
+        violations: 0,
+        events: 0,
+        skipped: true,
+        reason: "locked",
+      };
+    }
+    try {
+      return await runRefresh(opts, pool, delayMs, appToken, seenAt);
+    } finally {
+      try {
+        await lockClient.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);
+      } catch (err) {
+        console.error("failed to release refresh lock", err);
+      }
+    }
+  } finally {
+    lockClient.release();
+  }
+}
 
+async function runRefresh(
+  opts: RefreshOptions,
+  pool: ReturnType<typeof getPool>,
+  delayMs: number,
+  appToken: string | undefined,
+  seenAt: Date
+): Promise<RefreshResult> {
   const run = await pool.query(
     `INSERT INTO refresh_runs (status, filter_city) VALUES ('running', $1) RETURNING id`,
     [opts.city || null]
@@ -132,15 +187,33 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
       if (opts.markRemoved !== false) {
         const partial = Boolean(opts.city || opts.operationLimit || opts.maxPages);
         const scoped = partial ? opIds : undefined;
-        await client.query("BEGIN");
-        try {
-          await markMissing(client, "facilities", "operation_id", fac.keys, seenAt, scoped);
-          await markMissing(client, "inspections", "activity_id", insp.keys, seenAt, scoped);
-          await markMissing(client, "violations", "non_compliance_id", viol.keys, seenAt, scoped);
-          await client.query("COMMIT");
-        } catch (err) {
-          await client.query("ROLLBACK");
-          throw err;
+        let skipRemove = false;
+        if (!partial) {
+          const typeParams = DAYCARE_TYPES.map((_, i) => `$${i + 1}`).join(",");
+          const active = await client.query(
+            `SELECT count(*)::int AS n FROM facilities
+             WHERE removed_from_source = false AND operation_type IN (${typeParams})`,
+            [...DAYCARE_TYPES]
+          );
+          const activeCount = active.rows[0].n as number;
+          if (!pullLooksComplete(operations.length, activeCount)) {
+            console.warn(
+              `skipping removed_from_source: pulled ${operations.length} operations, ${activeCount} active in snapshot (< ${MARK_REMOVED_MIN_RATIO * 100}%)`
+            );
+            skipRemove = true;
+          }
+        }
+        if (!skipRemove) {
+          await client.query("BEGIN");
+          try {
+            await markMissing(client, "facilities", "operation_id", fac.keys, seenAt, scoped);
+            await markMissing(client, "inspections", "activity_id", insp.keys, seenAt, scoped);
+            await markMissing(client, "violations", "non_compliance_id", viol.keys, seenAt, scoped);
+            await client.query("COMMIT");
+          } catch (err) {
+            await client.query("ROLLBACK");
+            throw err;
+          }
         }
       }
       return {

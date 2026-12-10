@@ -8,28 +8,17 @@ import { confirmSubscribe, sendAlertDigest, startSubscribe } from "../src/alerts
 import { resetPool } from "../src/db.js";
 import { sha256Hex, unsubscribeToken } from "../src/hash.js";
 import { migrate } from "../src/migrate.js";
+import { REFRESH_LOCK } from "../src/config.js";
 import { refreshTexas } from "../src/refresh.js";
 
 const fixtures = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/soda-pages.json"), "utf8")
 );
 
-const TEST_URL = process.env.TEST_DATABASE_URL || "postgres://ubuntu:howsafe@localhost/howsafe_r1";
+const TEST_URL = process.env.TEST_DATABASE_URL || "";
+const skipDb = !TEST_URL;
 
-async function ensureDb(): Promise<pg.Pool> {
-  const admin = new pg.Pool({
-    connectionString: "postgres://ubuntu:howsafe@localhost/postgres",
-    max: 1,
-  });
-  try {
-    await admin.query("SELECT 1 FROM pg_database WHERE datname = 'howsafe_r1'");
-    const exists = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", ["howsafe_r1"]);
-    if (!exists.rowCount) {
-      await admin.query("CREATE DATABASE howsafe_r1");
-    }
-  } finally {
-    await admin.end();
-  }
+async function connectDb(): Promise<pg.Pool> {
   return new pg.Pool({ connectionString: TEST_URL, max: 4 });
 }
 
@@ -55,24 +44,35 @@ function sodaFetch(payload: {
   };
 }
 
-let pool: pg.Pool;
+let pool: pg.Pool | undefined;
 
 before(async () => {
+  if (skipDb) return;
   process.env.DATABASE_URL = TEST_URL;
   process.env.TOKEN_SECRET = "test-unsub-secret";
   await resetPool();
-  pool = await ensureDb();
+  pool = await connectDb();
   await migrate();
 });
 
 after(async () => {
-  await pool.end();
+  if (pool) await pool.end();
   await resetPool();
 });
 
+function dbTest(name: string, fn: () => Promise<void>) {
+  test(name, { skip: skipDb }, fn);
+}
+
+function db(): pg.Pool {
+  if (!pool) throw new Error("TEST_DATABASE_URL is required");
+  return pool;
+}
+
 async function seedFacility(operationNumber = "112236") {
-  await pool.query(`DELETE FROM facilities WHERE operation_number = $1`, [operationNumber]);
-  await pool.query(
+  if (!pool) throw new Error("TEST_DATABASE_URL is required");
+  await db().query(`DELETE FROM facilities WHERE operation_number = $1`, [operationNumber]);
+  await db().query(
     `INSERT INTO facilities (
       operation_id, operation_number, operation_name, operation_type, operation_status,
       raw, content_hash
@@ -84,21 +84,21 @@ async function seedFacility(operationNumber = "112236") {
   );
 }
 
-test("re-subscribe of an unsubscribed email does not re-enable mail until confirm", async () => {
+dbTest("re-subscribe of an unsubscribed email does not re-enable mail until confirm", async () => {
   await seedFacility();
-  await pool.query(`DELETE FROM email_log`);
-  await pool.query(`DELETE FROM pending_subscriptions`);
-  await pool.query(`DELETE FROM subscriptions`);
-  await pool.query(`DELETE FROM subscribers`);
+  await db().query(`DELETE FROM email_log`);
+  await db().query(`DELETE FROM pending_subscriptions`);
+  await db().query(`DELETE FROM subscriptions`);
+  await db().query(`DELETE FROM subscribers`);
 
-  const inserted = await pool.query(
+  const inserted = await db().query(
     `INSERT INTO subscribers (email, confirmed_at, unsubscribed_at, unsubscribe_token_hash, last_event_id)
      VALUES ('parent@example.com', now() - interval '7 days', now() - interval '1 day', $1, 0)
      RETURNING id`,
     [sha256Hex("old-token")]
   );
   const subscriberId = inserted.rows[0].id as number;
-  await pool.query(
+  await db().query(
     `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, '112236')`,
     [subscriberId]
   );
@@ -115,21 +115,21 @@ test("re-subscribe of an unsubscribed email does not re-enable mail until confir
     email: "parent@example.com",
     operationNumber: "112236",
     env,
-    db: pool,
+    db: db(),
     sendEmail: async (msg) => {
       html = msg.html;
     },
   });
   assert.equal(started.ok, true);
 
-  const afterStart = await pool.query(
+  const afterStart = await db().query(
     `SELECT unsubscribed_at, unsubscribe_token_hash, confirmed_at FROM subscribers WHERE id = $1`,
     [subscriberId]
   );
   assert.ok(afterStart.rows[0].unsubscribed_at, "must stay unsubscribed until confirm");
   assert.equal(afterStart.rows[0].unsubscribe_token_hash, sha256Hex("old-token"));
 
-  const pending = await pool.query(
+  const pending = await db().query(
     `SELECT email, operation_number FROM pending_subscriptions WHERE email = 'parent@example.com'`
   );
   assert.equal(pending.rowCount, 1);
@@ -137,7 +137,7 @@ test("re-subscribe of an unsubscribed email does not re-enable mail until confir
   let digestCalls = 0;
   const beforeConfirm = await sendAlertDigest({
     env,
-    db: pool,
+    db: db(),
     sendEmail: async () => {
       digestCalls += 1;
     },
@@ -146,10 +146,10 @@ test("re-subscribe of an unsubscribed email does not re-enable mail until confir
   assert.equal(beforeConfirm.sent || 0, 0);
 
   const token = tokenFromHtml(html);
-  const confirmed = await confirmSubscribe(token, pool, env);
+  const confirmed = await confirmSubscribe(token, db(), env);
   assert.equal(confirmed.ok, true);
 
-  const afterConfirm = await pool.query(
+  const afterConfirm = await db().query(
     `SELECT unsubscribed_at IS NULL AS active, unsubscribe_token_hash FROM subscribers WHERE id = $1`,
     [subscriberId]
   );
@@ -160,53 +160,53 @@ test("re-subscribe of an unsubscribed email does not re-enable mail until confir
   );
 });
 
-test("confirm uses the pending row and rejects expired tokens", async () => {
+dbTest("confirm uses the pending row and rejects expired tokens", async () => {
   await seedFacility("100");
-  await pool.query(`DELETE FROM pending_subscriptions`);
+  await db().query(`DELETE FROM pending_subscriptions`);
   const token = "deadbeef".repeat(8);
-  await pool.query(
+  await db().query(
     `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
      VALUES ('late@example.com', '100', $1, now() - interval '1 hour')`,
     [sha256Hex(token)]
   );
-  const result = await confirmSubscribe(token, pool, { TOKEN_SECRET: "test-unsub-secret" });
+  const result = await confirmSubscribe(token, db(), { TOKEN_SECRET: "test-unsub-secret" });
   assert.equal(result.ok, false);
   assert.equal(result.reason, "bad_token");
 });
 
-test("digest continues after a Resend failure and keeps a stable unsubscribe token", async () => {
+dbTest("digest continues after a Resend failure and keeps a stable unsubscribe token", async () => {
   await seedFacility("100");
-  await pool.query(`DELETE FROM email_log`);
-  await pool.query(`DELETE FROM subscriptions`);
-  await pool.query(`DELETE FROM subscribers`);
-  await pool.query(`DELETE FROM diff_events`);
+  await db().query(`DELETE FROM email_log`);
+  await db().query(`DELETE FROM subscriptions`);
+  await db().query(`DELETE FROM subscribers`);
+  await db().query(`DELETE FROM diff_events`);
 
   const secret = "test-unsub-secret";
-  const a = await pool.query(
+  const a = await db().query(
     `INSERT INTO subscribers (email, confirmed_at, last_event_id, unsubscribe_token_hash)
      VALUES ('a@example.com', now(), 0, $1) RETURNING id`,
     [sha256Hex(unsubscribeToken(1, secret))]
   );
-  const b = await pool.query(
+  const b = await db().query(
     `INSERT INTO subscribers (email, confirmed_at, last_event_id, unsubscribe_token_hash)
      VALUES ('b@example.com', now(), 0, $1) RETURNING id`,
     [sha256Hex(unsubscribeToken(2, secret))]
   );
   const idA = a.rows[0].id as number;
   const idB = b.rows[0].id as number;
-  await pool.query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
+  await db().query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
     idA,
     sha256Hex(unsubscribeToken(idA, secret)),
   ]);
-  await pool.query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
+  await db().query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
     idB,
     sha256Hex(unsubscribeToken(idB, secret)),
   ]);
-  await pool.query(
+  await db().query(
     `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, '100'), ($2, '100')`,
     [idA, idB]
   );
-  await pool.query(
+  await db().query(
     `INSERT INTO diff_events (event_type, operation_number, operation_id, source_key, content_hash, payload, alertable)
      VALUES ('new_violation', '100', '1', 'nc-digest', 'hash-d', '{}'::jsonb, true)`
   );
@@ -222,7 +222,7 @@ test("digest continues after a Resend failure and keeps a stable unsubscribe tok
   const unsub = new Set<string>();
   const result = await sendAlertDigest({
     env,
-    db: pool,
+    db: db(),
     sendEmail: async (msg) => {
       to.push(msg.to);
       unsub.add(msg.headers?.["List-Unsubscribe"] || "");
@@ -234,7 +234,7 @@ test("digest continues after a Resend failure and keeps a stable unsubscribe tok
   assert.deepEqual(to, ["a@example.com", "b@example.com"]);
   assert.equal(unsub.size, 2);
 
-  const watermarks = await pool.query(
+  const watermarks = await db().query(
     `SELECT email, last_event_id FROM subscribers WHERE id IN ($1, $2) ORDER BY email`,
     [idA, idB]
   );
@@ -242,16 +242,16 @@ test("digest continues after a Resend failure and keeps a stable unsubscribe tok
   assert.ok(Number(watermarks.rows[1].last_event_id) > 0);
 });
 
-test("first successful refresh is baseline; a failed pull ends as error; digest errors leave status ok", async () => {
-  await pool.query(`DELETE FROM email_log`);
-  await pool.query(`DELETE FROM subscriptions`);
-  await pool.query(`DELETE FROM subscribers`);
-  await pool.query(`DELETE FROM pending_subscriptions`);
-  await pool.query(`DELETE FROM violations`);
-  await pool.query(`DELETE FROM inspections`);
-  await pool.query(`DELETE FROM facilities`);
-  await pool.query(`DELETE FROM diff_events`);
-  await pool.query(`DELETE FROM refresh_runs`);
+dbTest("first successful refresh is baseline; a failed pull ends as error; digest errors leave status ok", async () => {
+  await db().query(`DELETE FROM email_log`);
+  await db().query(`DELETE FROM subscriptions`);
+  await db().query(`DELETE FROM subscribers`);
+  await db().query(`DELETE FROM pending_subscriptions`);
+  await db().query(`DELETE FROM violations`);
+  await db().query(`DELETE FROM inspections`);
+  await db().query(`DELETE FROM facilities`);
+  await db().query(`DELETE FROM diff_events`);
+  await db().query(`DELETE FROM refresh_runs`);
 
   const first = await refreshTexas({
     delayMs: 0,
@@ -262,9 +262,9 @@ test("first successful refresh is baseline; a failed pull ends as error; digest 
     sleep: async () => undefined,
   });
   assert.ok(first.events > 0);
-  const baseline = await pool.query(`SELECT alertable FROM diff_events`);
+  const baseline = await db().query(`SELECT alertable FROM diff_events`);
   assert.ok(baseline.rows.every((r) => r.alertable === false));
-  const okRun = await pool.query(`SELECT status FROM refresh_runs WHERE id = $1`, [first.runId]);
+  const okRun = await db().query(`SELECT status FROM refresh_runs WHERE id = $1`, [first.runId]);
   assert.equal(okRun.rows[0].status, "ok");
 
   const extra = {
@@ -285,7 +285,7 @@ test("first successful refresh is baseline; a failed pull ends as error; digest 
     fetchImpl: sodaFetch({ deficiencies: [...fixtures.violations, extra] }),
     sleep: async () => undefined,
   });
-  const later = await pool.query(
+  const later = await db().query(
     `SELECT alertable FROM diff_events WHERE source_key = 'nc-new'`
   );
   assert.equal(later.rows[0].alertable, true);
@@ -300,7 +300,7 @@ test("first successful refresh is baseline; a failed pull ends as error; digest 
     fetchImpl: sodaFetch({ deficiencies: [...fixtures.violations, extra] }),
     sleep: async () => undefined,
   });
-  const stillOk = await pool.query(`SELECT status FROM refresh_runs WHERE id = $1`, [withAlerts.runId]);
+  const stillOk = await db().query(`SELECT status FROM refresh_runs WHERE id = $1`, [withAlerts.runId]);
   assert.equal(stillOk.rows[0].status, "ok");
 
   await assert.rejects(
@@ -314,10 +314,60 @@ test("first successful refresh is baseline; a failed pull ends as error; digest 
       }),
     /500/
   );
-  const errRun = await pool.query(
+  const errRun = await db().query(
     `SELECT status FROM refresh_runs WHERE status = 'error' ORDER BY id DESC LIMIT 1`
   );
   assert.equal(errRun.rows[0].status, "error");
   delete process.env.RESEND_API_KEY;
   delete process.env.ALERTS_FROM;
+});
+
+dbTest("a truncated full pull does not mark missing facilities removed", async () => {
+  await db().query(`DELETE FROM violations`);
+  await db().query(`DELETE FROM inspections`);
+  await db().query(`DELETE FROM facilities`);
+  await db().query(`DELETE FROM diff_events`);
+  await db().query(`DELETE FROM refresh_runs`);
+  for (let i = 0; i < 10; i++) {
+    await db().query(
+      `INSERT INTO facilities (operation_id, operation_number, operation_name, operation_type, operation_status, raw, content_hash)
+       VALUES ($1, $2, $3, 'Licensed Center', 'Y', '{}'::jsonb, 'seed')`,
+      [`keep-${i}`, `900${i}`, `Keep ${i}`]
+    );
+  }
+  const result = await refreshTexas({
+    delayMs: 0,
+    retries: 0,
+    sendAlerts: false,
+    markRemoved: true,
+    fetchImpl: sodaFetch({}),
+    sleep: async () => undefined,
+  });
+  assert.equal(result.skipped, undefined);
+  const kept = await db().query(
+    `SELECT count(*)::int AS n FROM facilities WHERE operation_id LIKE 'keep-%' AND removed_from_source = false`
+  );
+  assert.equal(kept.rows[0].n, 10);
+});
+
+dbTest("overlapping refresh exits cleanly without a running row", async () => {
+  const holder = await db().connect();
+  await holder.query("SELECT pg_advisory_lock($1)", [REFRESH_LOCK]);
+  try {
+    const result = await refreshTexas({
+      delayMs: 0,
+      retries: 0,
+      sendAlerts: false,
+      fetchImpl: sodaFetch({}),
+      sleep: async () => undefined,
+    });
+    assert.equal(result.skipped, true);
+    assert.equal(result.reason, "locked");
+    assert.equal(result.runId, 0);
+    const running = await db().query(`SELECT count(*)::int AS n FROM refresh_runs WHERE status = 'running'`);
+    assert.equal(running.rows[0].n, 0);
+  } finally {
+    await holder.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);
+    holder.release();
+  }
 });

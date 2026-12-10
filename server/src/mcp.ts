@@ -131,7 +131,10 @@ export function createMcpServer(deps: McpDeps): McpServer {
     {
       description: "Recent non-compliance rows. severity is the HHSC native level (High, Medium High, Medium, Low).",
       inputSchema: {
-        since: z.string().optional().describe("ISO date/time lower bound on last_seen"),
+        since: z
+          .string()
+          .optional()
+          .describe("ISO date/time lower bound on the inspection activity_date (falls back to first_seen)"),
         severity: z.string().optional(),
         city: z.string().optional(),
         limit: z.number().int().min(1).max(100).optional(),
@@ -148,9 +151,9 @@ export async function handleMcpPost(req: Request, res: Response, db = getPool())
   const server = createMcpServer({ db });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   await server.connect(transport);
-  await transport.handleRequest(req, res, req.body);
   res.on("close", () => {
     void transport.close();
     void server.close();
   });
+  await transport.handleRequest(req, res, req.body);
 }

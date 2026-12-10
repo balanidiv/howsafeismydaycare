@@ -25,6 +25,13 @@ test("cron default is 11:00 UTC", () => {
   assert.equal(CRON_SCHEDULE, "0 11 * * *");
 });
 
+test("createApp fails fast without TOKEN_SECRET when alerts are configured", () => {
+  assert.throws(
+    () => createApp({ RESEND_API_KEY: "re_x", ALERTS_FROM: "alerts@example.com" }),
+    /TOKEN_SECRET/
+  );
+});
+
 test("notice codes are a closed set", () => {
   assert.equal(noticeText("confirm_sent"), "Check your email to confirm alerts.");
   assert.equal(noticeText("<script>alert(1)</script>"), "");

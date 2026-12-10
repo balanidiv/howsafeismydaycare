@@ -23,6 +23,9 @@ export function getPool(env: NodeJS.ProcessEnv = process.env): pg.Pool {
     ssl: sslForUrl(url),
     max: 8,
   });
+  pool.on("error", (err) => {
+    console.error("pg pool error", err);
+  });
   return pool;
 }
 

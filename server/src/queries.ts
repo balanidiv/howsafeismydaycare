@@ -155,6 +155,15 @@ export async function listViolationsForOps(
   return res.rows as ViolationRow[];
 }
 
+/** Inspection date when present; otherwise the violation's first_seen. */
+export const VIOLATION_RECENCY_SQL = `COALESCE(
+  CASE
+    WHEN i.activity_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN i.activity_date::timestamptz
+    ELSE NULL
+  END,
+  v.first_seen
+)`;
+
 export async function listRecentViolations(
   db: pg.Pool | pg.PoolClient,
   opts: { since?: string; severity?: string; city?: string; limit?: number }
@@ -164,7 +173,7 @@ export async function listRecentViolations(
   const params: unknown[] = [...DAYCARE_TYPES];
   if (opts.since) {
     params.push(opts.since);
-    clauses.push(`v.last_seen >= $${params.length}::timestamptz`);
+    clauses.push(`${VIOLATION_RECENCY_SQL} >= $${params.length}::timestamptz`);
   }
   if (opts.severity) {
     params.push(opts.severity);
@@ -179,8 +188,9 @@ export async function listRecentViolations(
     SELECT v.*, f.city, f.operation_name, f.operation_number
     FROM violations v
     JOIN facilities f ON f.operation_id = v.operation_id AND f.state = v.state
+    LEFT JOIN inspections i ON i.state = v.state AND i.activity_id = v.activity_id
     WHERE ${clauses.join(" AND ")}
-    ORDER BY v.last_seen DESC
+    ORDER BY ${VIOLATION_RECENCY_SQL} DESC NULLS LAST
     LIMIT $${params.length}
   `;
   const res = await db.query(sql, params);

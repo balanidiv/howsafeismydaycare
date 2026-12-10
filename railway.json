@@ -5,6 +5,7 @@
     "dockerfilePath": "server/Dockerfile"
   },
   "deploy": {
+    "startCommand": "node dist/web.js",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 30,
     "restartPolicyType": "ON_FAILURE"

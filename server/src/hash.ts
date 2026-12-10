@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { alertsConfigured } from "./config.js";
 
 export function canonicalize(value: unknown): string {
   if (value === null || value === undefined) return "null";
@@ -22,7 +23,11 @@ export function newToken(): string {
 }
 
 export function tokenSecret(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TOKEN_SECRET || env.DATABASE_URL || "dev-unsub-secret";
+  if (env.TOKEN_SECRET) return env.TOKEN_SECRET;
+  if (alertsConfigured(env)) {
+    throw new Error("TOKEN_SECRET is required when alerts are configured");
+  }
+  throw new Error("TOKEN_SECRET is required");
 }
 
 export function unsubscribeToken(subscriberId: number | string, secret: string): string {
