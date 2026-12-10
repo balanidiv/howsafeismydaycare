@@ -1,0 +1,37 @@
+{
+  "page1": [
+    { "operation_id": "1", "operation_number": "100", "operation_name": "Alpha Care", "city": "AUSTIN", "operation_status": "Y", "temporarily_closed": "NO" },
+    { "operation_id": "2", "operation_number": "200", "operation_name": "Beta Care", "city": "AUSTIN", "operation_status": "Y", "temporarily_closed": "NO" }
+  ],
+  "page2": [
+    { "operation_id": "3", "operation_number": "300", "operation_name": "Gamma Care", "city": "DALLAS", "operation_status": "N", "temporarily_closed": "NO" }
+  ],
+  "violations": [
+    {
+      "non_compliance_id": "nc-1",
+      "activity_id": "act-1",
+      "operation_id": "1",
+      "standard_risk_level": "High",
+      "standard_number_description": "746.3707 - Smoking, cigarettes, tobacco",
+      "narrative": "Staff smoking near playground.",
+      "corrected_at_inspection": "N",
+      "corrected_date": null,
+      "date_correction_verified": null
+    },
+    {
+      "non_compliance_id": "nc-2",
+      "activity_id": "act-2",
+      "operation_id": "1",
+      "standard_risk_level": "Medium",
+      "standard_number_description": "746.4505 - Storage for Individual Belongings",
+      "narrative": "Cubbies unlabeled.",
+      "corrected_at_inspection": "N",
+      "corrected_date": "2025-02-28T00:00:00.000",
+      "date_correction_verified": "2025-03-28T00:00:00.000"
+    }
+  ],
+  "inspections": [
+    { "activity_id": "act-1", "operation_id": "1", "activity_date": "2026-01-15T00:00:00.000", "activity_type": "INSPECTION", "violation_found": "Y" },
+    { "activity_id": "act-2", "operation_id": "1", "activity_date": "2025-02-01T00:00:00.000", "activity_type": "INSPECTION", "violation_found": "Y" }
+  ]
+}
