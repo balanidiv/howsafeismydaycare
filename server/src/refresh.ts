@@ -1,10 +1,6 @@
 import { closePool, getPool, withClient } from "./db.js";
 import { migrate } from "./migrate.js";
-import {
-  DATASETS,
-  daycareTypeWhere,
-  sodaDelayMs,
-} from "./config.js";
+import { DATASETS, daycareTypeWhere, sodaDelayMs } from "./config.js";
 import { paginateByIds, paginateSoda, type FetchLike, type SleepFn } from "./soda.js";
 import { markMissing, upsertFacilities, upsertInspections, upsertViolations } from "./upsert.js";
 import { sendAlertDigest } from "./alerts.js";
@@ -19,6 +15,8 @@ export type RefreshOptions = {
   sleep?: SleepFn;
   sendAlerts?: boolean;
   markRemoved?: boolean;
+  retries?: number;
+  timeoutMs?: number;
 };
 
 export type RefreshResult = {
@@ -27,7 +25,7 @@ export type RefreshResult = {
   inspections: number;
   violations: number;
   events: number;
-  alerts?: { skipped?: boolean; sent?: number; queued?: number; reason?: string };
+  alerts?: { skipped?: boolean; sent?: number; queued?: number; failed?: number; reason?: string };
 };
 
 function operationsWhere(city?: string): string {
@@ -37,6 +35,13 @@ function operationsWhere(city?: string): string {
     return `${type} AND upper(city)='${safe}'`;
   }
   return type;
+}
+
+function inOpSet(
+  rows: Record<string, unknown>[],
+  opSet: Set<string>
+): Record<string, unknown>[] {
+  return rows.filter((r) => opSet.has(String(r.operation_id || "")));
 }
 
 export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshResult> {
@@ -50,10 +55,16 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
     `INSERT INTO refresh_runs (status, filter_city) VALUES ('running', $1) RETURNING id`,
     [opts.city || null]
   );
-  const runId: number = run.rows[0].id;
+  const runId = Number(run.rows[0].id);
   let events = 0;
 
   try {
+    const priorOk = await pool.query(
+      `SELECT 1 FROM refresh_runs WHERE status = 'ok' AND id <> $1 LIMIT 1`,
+      [runId]
+    );
+    const alertable = (priorOk.rowCount ?? 0) > 0;
+
     let operations = await paginateSoda({
       dataset: DATASETS.operations,
       where: operationsWhere(opts.city),
@@ -63,9 +74,12 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
       fetchImpl: opts.fetchImpl,
       sleep: opts.sleep,
       maxPages: opts.maxPages,
+      retries: opts.retries,
+      timeoutMs: opts.timeoutMs,
     });
     if (opts.operationLimit) operations = operations.slice(0, opts.operationLimit);
     const opIds = operations.map((r) => String(r.operation_id || "")).filter(Boolean);
+    const opSet = new Set(opIds);
 
     const relatedOpts = {
       delayMs,
@@ -73,62 +87,68 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
       fetchImpl: opts.fetchImpl,
       sleep: opts.sleep,
       limit: 5000,
+      retries: opts.retries,
+      timeoutMs: opts.timeoutMs,
     };
     const wait = opts.sleep || ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     if (delayMs) await wait(delayMs);
-    // Sequential on purpose: data.texas.gov crawl-delay is 1s.
-    const activities = opts.city || opts.operationLimit
-      ? await paginateByIds({
-          dataset: DATASETS.activities,
-          ids: opIds,
-          order: "activity_id",
-          ...relatedOpts,
-        })
-      : await paginateSoda({
-          dataset: DATASETS.activities,
-          order: "activity_id",
-          maxPages: opts.maxPages,
-          ...relatedOpts,
-        });
+    const activitiesRaw =
+      opts.city || opts.operationLimit
+        ? await paginateByIds({
+            dataset: DATASETS.activities,
+            ids: opIds,
+            order: "activity_id",
+            ...relatedOpts,
+          })
+        : await paginateSoda({
+            dataset: DATASETS.activities,
+            order: "activity_id",
+            maxPages: opts.maxPages,
+            ...relatedOpts,
+          });
     if (delayMs) await wait(delayMs);
-    const deficiencies = opts.city || opts.operationLimit
-      ? await paginateByIds({
-          dataset: DATASETS.nonCompliance,
-          ids: opIds,
-          order: "non_compliance_id",
-          ...relatedOpts,
-        })
-      : await paginateSoda({
-          dataset: DATASETS.nonCompliance,
-          order: "non_compliance_id",
-          maxPages: opts.maxPages,
-          ...relatedOpts,
-        });
+    const deficienciesRaw =
+      opts.city || opts.operationLimit
+        ? await paginateByIds({
+            dataset: DATASETS.nonCompliance,
+            ids: opIds,
+            order: "non_compliance_id",
+            ...relatedOpts,
+          })
+        : await paginateSoda({
+            dataset: DATASETS.nonCompliance,
+            order: "non_compliance_id",
+            maxPages: opts.maxPages,
+            ...relatedOpts,
+          });
+
+    const activities = inOpSet(activitiesRaw, opSet);
+    const deficiencies = inOpSet(deficienciesRaw, opSet);
 
     const result = await withClient(async (client) => {
-      await client.query("BEGIN");
-      try {
-        const fac = await upsertFacilities(client, operations, runId);
-        const insp = await upsertInspections(client, activities, runId, fac.numberByOpId);
-        const viol = await upsertViolations(client, deficiencies, runId, fac.numberByOpId);
-        if (opts.markRemoved !== false) {
-          const partial = Boolean(opts.city || opts.operationLimit || opts.maxPages);
-          const scoped = partial ? opIds : undefined;
+      const fac = await upsertFacilities(client, operations, runId, alertable);
+      const insp = await upsertInspections(client, activities, runId, fac.numberByOpId, alertable);
+      const viol = await upsertViolations(client, deficiencies, runId, fac.numberByOpId, alertable);
+      if (opts.markRemoved !== false) {
+        const partial = Boolean(opts.city || opts.operationLimit || opts.maxPages);
+        const scoped = partial ? opIds : undefined;
+        await client.query("BEGIN");
+        try {
           await markMissing(client, "facilities", "operation_id", fac.keys, seenAt, scoped);
           await markMissing(client, "inspections", "activity_id", insp.keys, seenAt, scoped);
           await markMissing(client, "violations", "non_compliance_id", viol.keys, seenAt, scoped);
+          await client.query("COMMIT");
+        } catch (err) {
+          await client.query("ROLLBACK");
+          throw err;
         }
-        await client.query("COMMIT");
-        return {
-          facilities: operations.length,
-          inspections: activities.length,
-          violations: deficiencies.length,
-          events: fac.events + insp.events + viol.events,
-        };
-      } catch (err) {
-        await client.query("ROLLBACK");
-        throw err;
       }
+      return {
+        facilities: operations.length,
+        inspections: activities.length,
+        violations: deficiencies.length,
+        events: fac.events + insp.events + viol.events,
+      };
     });
     events = result.events;
 
@@ -141,15 +161,24 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
 
     let alerts: RefreshResult["alerts"];
     if (opts.sendAlerts !== false) {
-      alerts = await sendAlertDigest({ runId });
+      try {
+        alerts = await sendAlertDigest({ runId });
+      } catch (err) {
+        console.error("alert digest failed", err);
+        alerts = { skipped: true, reason: "alerts_error" };
+      }
     }
     return { runId, ...result, alerts };
   } catch (err) {
-    await pool.query(
-      `UPDATE refresh_runs SET finished_at = now(), status = 'error', error = $2, events_written = $3
-       WHERE id = $1`,
-      [runId, err instanceof Error ? err.message : String(err), events]
-    );
+    try {
+      await pool.query(
+        `UPDATE refresh_runs SET finished_at = now(), status = 'error', error = $2, events_written = $3
+         WHERE id = $1 AND status = 'running'`,
+        [runId, err instanceof Error ? err.message : String(err), events]
+      );
+    } catch (updateErr) {
+      console.error("failed to mark refresh_runs error", updateErr);
+    }
     throw err;
   }
 }

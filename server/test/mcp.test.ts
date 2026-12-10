@@ -151,3 +151,13 @@ test("rate limiter returns 429 after 60 calls / 5 minutes / IP", () => {
   now += 5 * 60 * 1000 + 1;
   assert.equal(lim.check("1.1.1.1").ok, true);
 });
+
+test("rate limiter evicts stale IPs from the hits map", () => {
+  let now = 0;
+  const lim = createRateLimiter({ windowMs: 1000, max: 5, now: () => now });
+  assert.equal(lim.check("old").ok, true);
+  assert.equal(lim.size(), 1);
+  now += 1001;
+  assert.equal(lim.check("new").ok, true);
+  assert.equal(lim.size(), 1);
+});

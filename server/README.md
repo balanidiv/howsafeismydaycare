@@ -68,10 +68,8 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 **Cron service** (separate Railway service, same image/repo)
 
 - Start command: `node dist/refresh.js` (working directory `/app/server` if using this Dockerfile as-is)
-- Cron schedule: `15 6 * * *` (06:15 UTC)
+- Cron schedule: `0 11 * * *` (11:00 UTC, after Texas SODA’s ~10:00 UTC daily load)
 - One-shot: the process exits when the refresh (and optional digest) finishes
-
-Texas SODA rows in the scout landed around 10:00 UTC. `15 6 * * *` is what this ship uses; you may want a later hour so the nightly file is already posted.
 
 ### Environment
 
@@ -84,6 +82,7 @@ Texas SODA rows in the scout landed around 10:00 UTC. `15 6 * * *` is what this 
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
 | `PORT` | no | Default `3000` |
 | `SODA_DELAY_MS` | no | Default `1000` (robots crawl-delay) |
+| `TOKEN_SECRET` | no | HMAC secret for stable unsubscribe tokens; falls back to `DATABASE_URL` |
 
 Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv `--city=AUSTIN --limit=25 --no-alerts`.
 
@@ -92,18 +91,20 @@ Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv
 - Per-facility form on `/tx/{operation_number}`
 - Double opt-in confirm link
 - One-click unsubscribe (`List-Unsubscribe` + HTTPS link, GET and POST)
-- After refresh: one digest email per subscriber per UTC day
-- Cap **100 emails/day** (Resend free); leftover queue rows spill to the next day
-- Store email + subscriptions only; confirm/unsubscribe tokens are SHA-256 hashed
+- After refresh: digest by `last_event_id` watermark (not calendar-day dedupe)
+- First successful refresh is baseline only (events are stored, not alertable)
+- Confirm mails capped at **30/day**; digests share the remaining **100/day** Resend budget
+- Subscribe is rate-limited (5/hour/IP, 3/day/email); pending rows expire in 48h
+- Confirm/unsubscribe tokens are SHA-256 hashed; unsubscribe tokens are stable per subscriber
 
 ## Schema
 
 History is kept. Rows are never deleted; `removed_from_source` is set when a key disappears from SODA.
 
-Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events`, `subscribers`, `subscriptions`, plus `alert_queue` / `email_log` for the digest cap.
+Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (`last_event_id`, stable hashed unsubscribe token), `subscriptions`, `pending_subscriptions`, plus `alert_queue` / `email_log` for the digest cap.
 
 Diff events (`new_violation`, `violation_corrected`, `license_status_changed`, `new_inspection`) are keyed by `(event_type, source_key, content_hash)` so a SODA rewrite of the same business fields is a no-op.
 
 ## MCP
 
-`POST /mcp` with `Accept: application/json, text/event-stream`. Stateless Streamable HTTP. Rate limit is per IP, including Railway `X-Forwarded-For`.
+`POST /mcp` with `Accept: application/json, text/event-stream`. Stateless Streamable HTTP. Rate limit is per `req.ip` with `trust proxy` (Railway).

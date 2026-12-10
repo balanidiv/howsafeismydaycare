@@ -41,3 +41,7 @@ export async function closePool(): Promise<void> {
     pool = null;
   }
 }
+
+export async function resetPool(): Promise<void> {
+  await closePool();
+}

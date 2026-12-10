@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export function canonicalize(value: unknown): string {
   if (value === null || value === undefined) return "null";
@@ -19,6 +19,14 @@ export function sha256Hex(text: string): string {
 
 export function newToken(): string {
   return randomBytes(32).toString("hex");
+}
+
+export function tokenSecret(env: NodeJS.ProcessEnv = process.env): string {
+  return env.TOKEN_SECRET || env.DATABASE_URL || "dev-unsub-secret";
+}
+
+export function unsubscribeToken(subscriberId: number | string, secret: string): string {
+  return createHmac("sha256", secret).update(`unsub:${subscriberId}`).digest("hex");
 }
 
 export function hashesEqual(a: string, b: string): boolean {

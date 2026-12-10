@@ -1,5 +1,6 @@
 export type RateLimiter = {
   check: (ip: string) => { ok: true } | { ok: false; retryAfterSec: number };
+  size: () => number;
 };
 
 export function createRateLimiter(opts: {
@@ -8,9 +9,23 @@ export function createRateLimiter(opts: {
   now?: () => number;
 }): RateLimiter {
   const hits = new Map<string, number[]>();
+  let lastSweep = 0;
+  const now = () => (opts.now || Date.now)();
+
+  function sweep(t: number) {
+    if (t - lastSweep < opts.windowMs) return;
+    lastSweep = t;
+    for (const [key, arr] of hits) {
+      const kept = arr.filter((x) => t - x < opts.windowMs);
+      if (!kept.length) hits.delete(key);
+      else hits.set(key, kept);
+    }
+  }
+
   return {
     check(ip: string) {
-      const t = (opts.now || Date.now)();
+      const t = now();
+      sweep(t);
       const arr = (hits.get(ip) || []).filter((x) => t - x < opts.windowMs);
       if (arr.length >= opts.max) {
         const oldest = arr[0] ?? t;
@@ -22,12 +37,12 @@ export function createRateLimiter(opts: {
       hits.set(ip, arr);
       return { ok: true };
     },
+    size() {
+      return hits.size;
+    },
   };
 }
 
-export function clientIp(req: { headers: Record<string, unknown>; socket?: { remoteAddress?: string } }): string {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.trim()) return fwd.split(",")[0].trim();
-  if (Array.isArray(fwd) && fwd[0]) return String(fwd[0]).split(",")[0].trim();
-  return req.socket?.remoteAddress || "unknown";
+export function clientIp(req: { ip?: string; socket?: { remoteAddress?: string } }): string {
+  return req.ip || req.socket?.remoteAddress || "unknown";
 }

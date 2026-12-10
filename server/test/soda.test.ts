@@ -85,8 +85,53 @@ test("paginateSoda throws on HTTP error", async () => {
       paginateSoda({
         dataset: "bc5r-88dy",
         delayMs: 0,
-        fetchImpl: async () => ({ ok: false, status: 429, json: async () => [] }),
+        retries: 0,
+        fetchImpl: async () => ({ ok: false, status: 404, json: async () => [] }),
+      }),
+    /404/
+  );
+});
+
+test("paginateSoda retries 429 then throws", async () => {
+  let calls = 0;
+  const sleeps: number[] = [];
+  await assert.rejects(
+    () =>
+      paginateSoda({
+        dataset: "bc5r-88dy",
+        delayMs: 0,
+        retries: 3,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        fetchImpl: async () => {
+          calls += 1;
+          return { ok: false, status: 429, json: async () => [] };
+        },
       }),
     /429/
   );
+  assert.equal(calls, 4);
+  assert.ok(sleeps.length >= 3);
+});
+
+test("paginateSoda does not retry 404", async () => {
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      paginateSoda({
+        dataset: "bc5r-88dy",
+        delayMs: 0,
+        retries: 3,
+        sleep: async () => {
+          assert.fail("should not backoff on 404");
+        },
+        fetchImpl: async () => {
+          calls += 1;
+          return { ok: false, status: 404, json: async () => [] };
+        },
+      }),
+    /404/
+  );
+  assert.equal(calls, 1);
 });

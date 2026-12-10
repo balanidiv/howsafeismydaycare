@@ -1,4 +1,4 @@
-import { sodaDatasetUrl } from "./config.js";
+import { SODA_RETRIES, SODA_TIMEOUT_MS, sodaDatasetUrl } from "./config.js";
 
 export type FetchLike = (
   url: string,
@@ -18,6 +18,8 @@ export type PaginateOptions = {
   maxPages?: number;
   sleep?: SleepFn;
   userAgent?: string;
+  timeoutMs?: number;
+  retries?: number;
 };
 
 const defaultSleep: SleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -46,8 +48,60 @@ export function sodaPageUrl(opts: {
   return url.toString();
 }
 
-export async function paginateSoda(opts: PaginateOptions): Promise<Record<string, unknown>[]> {
+function retryableStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+function retryableError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return true;
+  const name = String((err as { name?: string }).name || "");
+  const code = String((err as { code?: string }).code || "");
+  if (name === "AbortError" || name === "TimeoutError") return true;
+  if (code === "ECONNRESET" || code === "ETIMEDOUT" || code === "ENOTFOUND") return true;
+  return err instanceof TypeError;
+}
+
+export async function fetchSodaPage(
+  url: string,
+  opts: {
+    fetchImpl?: FetchLike;
+    headers: Record<string, string>;
+    sleep: SleepFn;
+    timeoutMs?: number;
+    retries?: number;
+    dataset: string;
+    offset: number;
+  }
+): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> {
   const fetchImpl = opts.fetchImpl || fetch;
+  const retries = opts.retries ?? SODA_RETRIES;
+  const timeoutMs = opts.timeoutMs ?? SODA_TIMEOUT_MS;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const signal =
+        typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(timeoutMs)
+          : undefined;
+      const res = await fetchImpl(url, { headers: opts.headers, signal });
+      if (res.ok) return res;
+      const err = new Error(`SODA ${opts.dataset} returned ${res.status} at offset ${opts.offset}`);
+      lastErr = err;
+      if (!retryableStatus(res.status) || attempt === retries) throw err;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === retries) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const status = Number(msg.match(/returned (\d+)/)?.[1]);
+      if (status && !retryableStatus(status)) throw err;
+      if (!status && !retryableError(err)) throw err;
+    }
+    await opts.sleep(Math.min(8_000, 500 * 2 ** attempt));
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+export async function paginateSoda(opts: PaginateOptions): Promise<Record<string, unknown>[]> {
   const delayMs = opts.delayMs ?? 1000;
   const sleep = opts.sleep || defaultSleep;
   const limit = opts.limit ?? 5000;
@@ -55,6 +109,7 @@ export async function paginateSoda(opts: PaginateOptions): Promise<Record<string
   let offset = 0;
   let page = 0;
   let first = true;
+  const headers = sodaHeaders(opts.appToken, opts.userAgent);
 
   while (true) {
     if (opts.maxPages != null && page >= opts.maxPages) break;
@@ -67,10 +122,15 @@ export async function paginateSoda(opts: PaginateOptions): Promise<Record<string
       where: opts.where,
       order: opts.order,
     });
-    const res = await fetchImpl(url, { headers: sodaHeaders(opts.appToken, opts.userAgent) });
-    if (!res.ok) {
-      throw new Error(`SODA ${opts.dataset} returned ${res.status} at offset ${offset}`);
-    }
+    const res = await fetchSodaPage(url, {
+      fetchImpl: opts.fetchImpl,
+      headers,
+      sleep,
+      timeoutMs: opts.timeoutMs,
+      retries: opts.retries,
+      dataset: opts.dataset,
+      offset,
+    });
     const body = await res.json();
     if (!Array.isArray(body)) {
       throw new Error(`SODA ${opts.dataset} returned a non-array payload`);
@@ -112,6 +172,8 @@ export async function paginateByIds(opts: {
   appToken?: string;
   sleep?: SleepFn;
   limit?: number;
+  timeoutMs?: number;
+  retries?: number;
 }): Promise<Record<string, unknown>[]> {
   const ids = opts.ids.map(safeSodaId).filter(Boolean);
   if (!ids.length) return [];
@@ -132,6 +194,8 @@ export async function paginateByIds(opts: {
       where: inListWhere(opts.idColumn || "operation_id", batch),
       order: opts.order,
       limit: opts.limit,
+      timeoutMs: opts.timeoutMs,
+      retries: opts.retries,
     });
     all.push(...page);
   }

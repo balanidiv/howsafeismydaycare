@@ -1,7 +1,15 @@
 import type pg from "pg";
-import { alertsConfigured, EMAIL_DAILY_CAP, hhscRecordUrl, publicBaseUrl } from "./config.js";
+import {
+  alertsConfigured,
+  CONFIRM_DAILY_CAP,
+  EMAIL_DAILY_CAP,
+  hhscRecordUrl,
+  PENDING_TTL_HOURS,
+  publicBaseUrl,
+  SUBSCRIBE_EMAIL_MAX_PER_DAY,
+} from "./config.js";
 import { getPool } from "./db.js";
-import { newToken, sha256Hex } from "./hash.js";
+import { newToken, sha256Hex, tokenSecret, unsubscribeToken } from "./hash.js";
 import { getFacilityByNumber } from "./queries.js";
 
 export type SendEmail = (msg: {
@@ -37,15 +45,56 @@ export function defaultSendEmail(env: NodeJS.ProcessEnv = process.env): SendEmai
   };
 }
 
-export async function emailsSentToday(db: pg.Pool | pg.PoolClient): Promise<number> {
+export async function emailsSentToday(
+  db: pg.Pool | pg.PoolClient,
+  kind?: string
+): Promise<number> {
+  if (kind) {
+    const res = await db.query(
+      `SELECT count(*)::int AS n FROM email_log
+       WHERE kind = $1 AND sent_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`,
+      [kind]
+    );
+    return res.rows[0].n as number;
+  }
   const res = await db.query(
-    `SELECT count(*)::int AS n FROM email_log WHERE sent_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`
+    `SELECT count(*)::int AS n FROM email_log
+     WHERE sent_at >= date_trunc('day', now() AT TIME ZONE 'utc') AT TIME ZONE 'utc'`
   );
   return res.rows[0].n as number;
 }
 
-export async function remainingToday(db: pg.Pool | pg.PoolClient, cap = EMAIL_DAILY_CAP): Promise<number> {
-  return Math.max(0, cap - (await emailsSentToday(db)));
+export async function remainingConfirmToday(
+  db: pg.Pool | pg.PoolClient,
+  confirmCap = CONFIRM_DAILY_CAP,
+  totalCap = EMAIL_DAILY_CAP
+): Promise<number> {
+  const [confirm, all] = await Promise.all([emailsSentToday(db, "confirm"), emailsSentToday(db)]);
+  return Math.max(0, Math.min(confirmCap - confirm, totalCap - all));
+}
+
+export async function remainingDigestToday(
+  db: pg.Pool | pg.PoolClient,
+  digestCap = EMAIL_DAILY_CAP,
+  totalCap = EMAIL_DAILY_CAP
+): Promise<number> {
+  const [digest, all] = await Promise.all([emailsSentToday(db, "digest"), emailsSentToday(db)]);
+  return Math.max(0, Math.min(digestCap - digest, totalCap - all));
+}
+
+async function ensureUnsubscribeHash(
+  db: pg.Pool | pg.PoolClient,
+  subscriberId: number,
+  env: NodeJS.ProcessEnv
+): Promise<string> {
+  const raw = unsubscribeToken(subscriberId, tokenSecret(env));
+  const hash = sha256Hex(raw);
+  await db.query(
+    `UPDATE subscribers SET unsubscribe_token_hash = $2
+     WHERE id = $1 AND (unsubscribe_token_hash IS NULL OR unsubscribe_token_hash <> $2)`,
+    [subscriberId, hash]
+  );
+  return raw;
 }
 
 function unsubscribeHeaders(base: string, rawToken: string): Record<string, string> {
@@ -56,15 +105,13 @@ function unsubscribeHeaders(base: string, rawToken: string): Record<string, stri
   };
 }
 
-export async function startSubscribe(
-  opts: {
-    email: string;
-    operationNumber: string;
-    env?: NodeJS.ProcessEnv;
-    sendEmail?: SendEmail;
-    db?: pg.Pool;
-  }
-): Promise<{ ok: boolean; reason?: string }> {
+export async function startSubscribe(opts: {
+  email: string;
+  operationNumber: string;
+  env?: NodeJS.ProcessEnv;
+  sendEmail?: SendEmail;
+  db?: pg.Pool;
+}): Promise<{ ok: boolean; reason?: string }> {
   const env = opts.env || process.env;
   if (!alertsConfigured(env)) return { ok: false, reason: "alerts_disabled" };
   const email = opts.email.trim().toLowerCase();
@@ -73,69 +120,83 @@ export async function startSubscribe(
   const facility = await getFacilityByNumber(db, opts.operationNumber);
   if (!facility) return { ok: false, reason: "unknown_facility" };
 
-  const confirm = newToken();
-  const unsub = newToken();
-  const existing = await db.query(`SELECT id FROM subscribers WHERE email = $1`, [email]);
-  let subscriberId: number;
-  if (existing.rowCount) {
-    subscriberId = existing.rows[0].id;
-    await db.query(
-      `UPDATE subscribers
-       SET confirm_token_hash = $2, unsubscribe_token_hash = $3, unsubscribed_at = NULL
-       WHERE id = $1`,
-      [subscriberId, sha256Hex(confirm), sha256Hex(unsub)]
-    );
-  } else {
-    const ins = await db.query(
-      `INSERT INTO subscribers (email, confirm_token_hash, unsubscribe_token_hash)
-       VALUES ($1,$2,$3) RETURNING id`,
-      [email, sha256Hex(confirm), sha256Hex(unsub)]
-    );
-    subscriberId = ins.rows[0].id;
+  const recent = await db.query(
+    `SELECT count(*)::int AS n FROM pending_subscriptions
+     WHERE email = $1 AND created_at > now() - interval '1 day'`,
+    [email]
+  );
+  if ((recent.rows[0].n as number) >= SUBSCRIBE_EMAIL_MAX_PER_DAY) {
+    return { ok: false, reason: "email_limited" };
   }
-  const rawUnsub = unsub;
 
-  const remaining = await remainingToday(db);
-  if (remaining <= 0) return { ok: false, reason: "daily_cap" };
+  if ((await remainingConfirmToday(db)) <= 0) return { ok: false, reason: "daily_cap" };
+
+  const confirm = newToken();
+  await db.query(
+    `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
+     VALUES ($1, $2, $3, now() + ($4 || ' hours')::interval)`,
+    [email, opts.operationNumber, sha256Hex(confirm), String(PENDING_TTL_HOURS)]
+  );
 
   const base = publicBaseUrl(env);
   const from = env.ALERTS_FROM as string;
   const send = opts.sendEmail || defaultSendEmail(env);
-  const confirmUrl = `${base}/confirm?token=${encodeURIComponent(confirm)}&op=${encodeURIComponent(opts.operationNumber)}`;
-  await send({
-    from,
-    to: email,
-    subject: `Confirm alerts for ${facility.operation_name || "a Texas daycare"}`,
-    html: `<p>Confirm email alerts for <strong>${escapeHtml(facility.operation_name || opts.operationNumber)}</strong>.</p>
+  const confirmUrl = `${base}/confirm?token=${encodeURIComponent(confirm)}`;
+  try {
+    await send({
+      from,
+      to: email,
+      subject: `Confirm alerts for ${facility.operation_name || "a Texas daycare"}`,
+      html: `<p>Confirm email alerts for <strong>${escapeHtml(facility.operation_name || opts.operationNumber)}</strong>.</p>
 <p><a href="${confirmUrl}">Confirm subscription</a></p>
-<p>If you did not request this, ignore this email.</p>`,
-    headers: unsubscribeHeaders(base, rawUnsub),
-  });
-  await db.query(`INSERT INTO email_log (kind, subscriber_id) VALUES ('confirm', $1)`, [subscriberId]);
+<p>This link expires in ${PENDING_TTL_HOURS} hours. If you did not request this, ignore this email.</p>`,
+    });
+  } catch (err) {
+    await db.query(`DELETE FROM pending_subscriptions WHERE confirm_token_hash = $1`, [
+      sha256Hex(confirm),
+    ]);
+    throw err;
+  }
+  await db.query(`INSERT INTO email_log (kind) VALUES ('confirm')`);
   return { ok: true };
 }
 
 export async function confirmSubscribe(
   token: string,
-  operationNumber: string,
-  db: pg.Pool = getPool()
+  db: pg.Pool = getPool(),
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ ok: boolean; reason?: string }> {
   const hash = sha256Hex(token);
-  const res = await db.query(
-    `SELECT id FROM subscribers WHERE confirm_token_hash = $1`,
+  const pending = await db.query(
+    `SELECT id, email, operation_number FROM pending_subscriptions
+     WHERE confirm_token_hash = $1 AND expires_at > now()`,
     [hash]
   );
-  if (!res.rowCount) return { ok: false, reason: "bad_token" };
-  const id = res.rows[0].id as number;
-  await db.query(
-    `UPDATE subscribers SET confirmed_at = COALESCE(confirmed_at, now()), confirm_token_hash = NULL, unsubscribed_at = NULL WHERE id = $1`,
-    [id]
+  if (!pending.rowCount) return { ok: false, reason: "bad_token" };
+  const row = pending.rows[0] as { id: number; email: string; operation_number: string };
+  const facility = await getFacilityByNumber(db, row.operation_number);
+  if (!facility) return { ok: false, reason: "unknown_facility" };
+
+  const maxEvent = await db.query(`SELECT COALESCE(max(id), 0)::bigint AS n FROM diff_events`);
+  const watermark = maxEvent.rows[0].n;
+  const upsert = await db.query(
+    `INSERT INTO subscribers (email, confirmed_at, last_event_id)
+     VALUES ($1, now(), $2)
+     ON CONFLICT (email) DO UPDATE SET
+       confirmed_at = COALESCE(subscribers.confirmed_at, now()),
+       unsubscribed_at = NULL,
+       last_event_id = GREATEST(subscribers.last_event_id, EXCLUDED.last_event_id)
+     RETURNING id`,
+    [row.email, watermark]
   );
+  const subscriberId = upsert.rows[0].id as number;
+  await ensureUnsubscribeHash(db, subscriberId, env);
   await db.query(
-    `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1,$2)
+    `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, $2)
      ON CONFLICT (subscriber_id, operation_number) DO NOTHING`,
-    [id, operationNumber]
+    [subscriberId, row.operation_number]
   );
+  await db.query(`DELETE FROM pending_subscriptions WHERE id = $1`, [row.id]);
   return { ok: true };
 }
 
@@ -156,55 +217,43 @@ export async function sendAlertDigest(opts: {
   env?: NodeJS.ProcessEnv;
   sendEmail?: SendEmail;
   db?: pg.Pool;
-  now?: Date;
-}): Promise<{ skipped?: boolean; reason?: string; sent?: number; queued?: number }> {
+}): Promise<{ skipped?: boolean; reason?: string; sent?: number; queued?: number; failed?: number }> {
   const env = opts.env || process.env;
   if (!alertsConfigured(env)) return { skipped: true, reason: "alerts_disabled" };
   const db = opts.db || getPool();
-  const day = (opts.now || new Date()).toISOString().slice(0, 10);
-
-  await db.query(
-    `INSERT INTO alert_queue (subscriber_id, digest_date, payload)
-     SELECT s.id, $1::date,
-       jsonb_build_object(
-         'events', COALESCE(jsonb_agg(jsonb_build_object(
-           'event_type', e.event_type,
-           'operation_number', e.operation_number,
-           'operation_id', e.operation_id,
-           'payload', e.payload
-         ) ORDER BY e.created_at), '[]'::jsonb)
-       )
-     FROM subscribers s
-     JOIN subscriptions sub ON sub.subscriber_id = s.id
-     JOIN diff_events e ON e.operation_number = sub.operation_number
-       AND e.created_at >= $1::date
-       AND e.created_at < ($1::date + interval '1 day')
-     WHERE s.confirmed_at IS NOT NULL AND s.unsubscribed_at IS NULL
-     GROUP BY s.id
-     HAVING count(*) > 0
-     ON CONFLICT (subscriber_id, digest_date) DO NOTHING`,
-    [day]
-  );
-
-  const remaining = await remainingToday(db);
+  const remaining = await remainingDigestToday(db);
   const pending = await db.query(
-    `SELECT q.id, q.payload, s.email, s.id AS subscriber_id
-     FROM alert_queue q
-     JOIN subscribers s ON s.id = q.subscriber_id
-     WHERE q.sent_at IS NULL AND s.unsubscribed_at IS NULL
-     ORDER BY q.id
-     LIMIT $1`,
-    [remaining]
+    `SELECT s.id, s.email, s.last_event_id
+     FROM subscribers s
+     WHERE s.confirmed_at IS NOT NULL AND s.unsubscribed_at IS NULL
+     ORDER BY s.id`
   );
 
   const send = opts.sendEmail || defaultSendEmail(env);
   const from = env.ALERTS_FROM as string;
   const base = publicBaseUrl(env);
   let sent = 0;
-  for (const row of pending.rows) {
-    const events = (row.payload?.events || []) as Array<Record<string, unknown>>;
-    const items = events
-      .map((ev) => {
+  let failed = 0;
+  let queued = 0;
+  let slots = remaining;
+
+  for (const sub of pending.rows) {
+    const events = await db.query(
+      `SELECT e.id, e.event_type, e.operation_number, e.operation_id, e.payload
+       FROM diff_events e
+       JOIN subscriptions sub ON sub.operation_number = e.operation_number AND sub.subscriber_id = $1
+       WHERE e.alertable = true AND e.id > $2
+       ORDER BY e.id
+       LIMIT 80`,
+      [sub.id, sub.last_event_id]
+    );
+    if (!events.rowCount) continue;
+    if (slots <= 0) {
+      queued += 1;
+      continue;
+    }
+    const items = events.rows
+      .map((ev: Record<string, unknown>) => {
         const num = String(ev.operation_number || "");
         const oid = String(ev.operation_id || "");
         return `<li><strong>${escapeHtml(String(ev.event_type))}</strong> ·
@@ -212,32 +261,30 @@ export async function sendAlertDigest(opts: {
           · <a href="${hhscRecordUrl(oid)}">official HHSC record</a></li>`;
       })
       .join("");
-    const unsub = newToken();
-    await db.query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
-      row.subscriber_id,
-      sha256Hex(unsub),
-    ]);
-    const unsubUrl = `${base}/unsubscribe?token=${encodeURIComponent(unsub)}`;
-    await send({
-      from,
-      to: row.email,
-      subject: "Daycare file updates (Texas HHSC)",
-      html: `<p>Updates for daycares you follow. This is a digest, not a state rating.</p>
+    const rawUnsub = await ensureUnsubscribeHash(db, sub.id, env);
+    const unsubUrl = `${base}/unsubscribe?token=${encodeURIComponent(rawUnsub)}`;
+    try {
+      await send({
+        from,
+        to: sub.email,
+        subject: "Daycare file updates (Texas HHSC)",
+        html: `<p>Updates for daycares you follow. This is a digest, not a state rating.</p>
 <ul>${items}</ul>
 <p><a href="${unsubUrl}">Unsubscribe</a></p>
 <p>Grade is ours, not the state's.</p>`,
-      headers: unsubscribeHeaders(base, unsub),
-    });
-    await db.query(`UPDATE alert_queue SET sent_at = now() WHERE id = $1`, [row.id]);
-    await db.query(`INSERT INTO email_log (kind, subscriber_id) VALUES ('digest', $1)`, [row.subscriber_id]);
-    sent += 1;
+        headers: unsubscribeHeaders(base, rawUnsub),
+      });
+      const maxId = events.rows[events.rows.length - 1].id;
+      await db.query(`UPDATE subscribers SET last_event_id = $2 WHERE id = $1`, [sub.id, maxId]);
+      await db.query(`INSERT INTO email_log (kind, subscriber_id) VALUES ('digest', $1)`, [sub.id]);
+      sent += 1;
+      slots -= 1;
+    } catch (err) {
+      console.error("digest send failed", err);
+      failed += 1;
+    }
   }
-
-  const leftover = await db.query(
-    `SELECT count(*)::int AS n FROM alert_queue WHERE sent_at IS NULL AND digest_date = $1::date`,
-    [day]
-  );
-  return { sent, queued: leftover.rows[0].n };
+  return { sent, queued, failed };
 }
 
 function escapeHtml(s: string): string {

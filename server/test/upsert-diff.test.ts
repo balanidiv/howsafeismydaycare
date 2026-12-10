@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { planFacilities, planInspections, planViolations } from "../src/diff.js";
 import { stableHash, violationBusinessFields } from "../src/hash.js";
+import { partitionWrites } from "../src/upsert.js";
 
 const fixtures = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/soda-pages.json"), "utf8")
@@ -82,6 +83,40 @@ test("new inspection emits new_inspection; identical rewrite does not", () => {
   ]);
   const again = planInspections(existing, [row]);
   assert.equal(again.events.length, 0);
+});
+
+test("partitionWrites skips unchanged hashes and only touches last_seen keys", () => {
+  const split = partitionWrites([
+    {
+      kind: "facility",
+      key: "1",
+      row: {},
+      content_hash: "a",
+      isNew: true,
+      hashChanged: true,
+    },
+    {
+      kind: "facility",
+      key: "2",
+      row: {},
+      content_hash: "b",
+      isNew: false,
+      hashChanged: true,
+    },
+    {
+      kind: "facility",
+      key: "3",
+      row: {},
+      content_hash: "c",
+      isNew: false,
+      hashChanged: false,
+    },
+  ]);
+  assert.deepEqual(
+    split.persist.map((w) => w.key),
+    ["1", "2"]
+  );
+  assert.deepEqual(split.touch, ["3"]);
 });
 
 test("license status change emits license_status_changed; same status rewrite does not", () => {

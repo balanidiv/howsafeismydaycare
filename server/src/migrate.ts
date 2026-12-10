@@ -3,34 +3,46 @@ import path from "node:path";
 import { getPool, closePool } from "./db.js";
 import { migrationsDir } from "./paths.js";
 
+const MIGRATE_LOCK = 592817403;
+
 export async function migrate(): Promise<string[]> {
   const pool = getPool();
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-      id TEXT PRIMARY KEY,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `);
-  const dir = migrationsDir();
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const client = await pool.connect();
   const applied: string[] = [];
-  for (const file of files) {
-    const id = file;
-    const already = await pool.query("SELECT 1 FROM schema_migrations WHERE id = $1", [id]);
-    if (already.rowCount) continue;
-    const sql = fs.readFileSync(path.join(dir, file), "utf8");
-    await pool.query("BEGIN");
-    try {
-      await pool.query(sql);
-      await pool.query("INSERT INTO schema_migrations (id) VALUES ($1)", [id]);
-      await pool.query("COMMIT");
-      applied.push(id);
-    } catch (err) {
-      await pool.query("ROLLBACK");
-      throw err;
+  try {
+    await client.query("SELECT pg_advisory_lock($1)", [MIGRATE_LOCK]);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    const dir = migrationsDir();
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+    for (const file of files) {
+      const already = await client.query("SELECT 1 FROM schema_migrations WHERE id = $1", [file]);
+      if (already.rowCount) continue;
+      const sql = fs.readFileSync(path.join(dir, file), "utf8");
+      await client.query("BEGIN");
+      try {
+        await client.query(sql);
+        await client.query("INSERT INTO schema_migrations (id) VALUES ($1)", [file]);
+        await client.query("COMMIT");
+        applied.push(file);
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      }
     }
+    return applied;
+  } finally {
+    try {
+      await client.query("SELECT pg_advisory_unlock($1)", [MIGRATE_LOCK]);
+    } catch {
+      // lock is session-scoped; release() still drops it
+    }
+    client.release();
   }
-  return applied;
 }
 
 const invoked = process.argv[1] && /migrate\.(js|ts)$/.test(process.argv[1].replaceAll("\\", "/"));

@@ -17,10 +17,21 @@ export const HHSC_RECORD = "https://childcare.hhs.texas.gov/Public/InspectionAnd
 
 export const SITEMAP_CHUNK = 45_000;
 export const EMAIL_DAILY_CAP = 100;
+export const CONFIRM_DAILY_CAP = 30;
 export const MCP_RATE_MAX = 60;
 export const MCP_RATE_WINDOW_MS = 5 * 60 * 1000;
+export const SUBSCRIBE_IP_MAX = 5;
+export const SUBSCRIBE_IP_WINDOW_MS = 60 * 60 * 1000;
+export const SUBSCRIBE_EMAIL_MAX_PER_DAY = 3;
+export const PENDING_TTL_HOURS = 48;
 export const SODA_PAGE_SIZE = 5_000;
 export const SODA_DELAY_MS = 1_000;
+export const SODA_TIMEOUT_MS = 60_000;
+export const SODA_RETRIES = 3;
+export const UPSERT_CHUNK = 200;
+export const LOOKUP_CHUNK = 1_000;
+export const LAST_SEEN_CHUNK = 500;
+export const CRON_SCHEDULE = "0 11 * * *";
 
 export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/$/, "");

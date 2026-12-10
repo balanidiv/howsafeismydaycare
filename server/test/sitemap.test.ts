@@ -79,3 +79,48 @@ test("facility JSON-LD is ChildCare with sameAs and no Review/ratingValue", asyn
   assert.equal(html.includes("gtag"), false);
   assert.equal(html.includes("googletagmanager"), false);
 });
+
+test("facility page maps notice codes and ignores free-text notice", async () => {
+  const { renderFacilityPage } = await import("../src/pages.js");
+  const facility = {
+    operation_id: "95997",
+    operation_number: "112236",
+    operation_name: "Example Care",
+    operation_type: "Licensed Center",
+    operation_status: "Y",
+    temporarily_closed: "NO",
+    address_line: "1 Main",
+    location_address: "1 Main Austin TX",
+    city: "AUSTIN",
+    county: "TRAVIS",
+    zipcode: "78701",
+    phone_number: null,
+    total_capacity: "10",
+    licensed_to_serve_ages: "Infant",
+    hours_of_operation: null,
+    days_of_operation: null,
+    type_of_issuance: null,
+    issuance_date: null,
+    adverse_action: "NO",
+    corrective_action: "NO",
+    website_address: null,
+    source_url: null,
+    raw: { operation_status: "Y", temporarily_closed: "NO" },
+    content_hash: "x",
+    removed_from_source: false,
+  };
+  const ok = renderFacilityPage({
+    facility,
+    inspections: [],
+    violations: [],
+    notice: "confirm_sent",
+  });
+  assert.match(ok, /Check your email to confirm alerts/);
+  const junk = renderFacilityPage({
+    facility,
+    inspections: [],
+    violations: [],
+    notice: "pwned-script-alert",
+  });
+  assert.equal(junk.includes("pwned-script-alert"), false);
+});

@@ -6,6 +6,7 @@ import {
   parentRiskWord,
 } from "./grade.js";
 import { escapeHtml, layout, subscribeForm } from "./html.js";
+import { noticeText } from "./notices.js";
 import {
   lastInspection,
   type FacilityRow,
@@ -156,7 +157,8 @@ export function renderFacilityPage(opts: {
     },
   };
 
-  const notice = opts.notice ? `<div class="status">${escapeHtml(opts.notice)}</div>` : "";
+  const noticeMsg = noticeText(opts.notice);
+  const notice = noticeMsg ? `<div class="status">${escapeHtml(noticeMsg)}</div>` : "";
   const body = `
   <div class="wrap">
     <div class="page">
