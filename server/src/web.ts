@@ -16,7 +16,7 @@ import { asyncHandler, errorMiddleware } from "./http.js";
 import { handleMcpPost } from "./mcp.js";
 import { llmsTxt, robotsTxt } from "./html.js";
 import { subscribeNoticeCode } from "./notices.js";
-import { renderAbout, renderFacilityPage, renderHome, renderSimple } from "./pages.js";
+import { renderAbout, renderConfirmPage, renderFacilityPage, renderHome, renderSimple } from "./pages.js";
 import { stylesCssPath } from "./paths.js";
 import {
   getFacilityByNumber,
@@ -29,7 +29,7 @@ import {
 } from "./queries.js";
 import { clientIp, createRateLimiter } from "./rateLimit.js";
 import { buildSitemapIndex } from "./sitemap.js";
-import { confirmSubscribe, startSubscribe, unsubscribeByToken } from "./alerts.js";
+import { confirmSubscribe, lookupPendingConfirm, startSubscribe, unsubscribeByToken } from "./alerts.js";
 
 export function createApp(
   env: NodeJS.ProcessEnv = process.env,
@@ -191,6 +191,21 @@ export function createApp(
     "/confirm",
     asyncHandler(async (req, res) => {
       const token = String(req.query.token || "");
+      const pending = await lookupPendingConfirm(token, db());
+      res.type("html").send(
+        renderConfirmPage({
+          token,
+          valid: pending.ok,
+          operationNumber: pending.operationNumber,
+        })
+      );
+    })
+  );
+
+  app.post(
+    "/confirm",
+    asyncHandler(async (req, res) => {
+      const token = String(req.body?.token || req.query.token || "");
       const result = await confirmSubscribe(token, db(), env);
       res.type("html").send(
         renderSimple(

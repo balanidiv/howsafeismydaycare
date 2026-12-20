@@ -49,11 +49,11 @@ export function sodaDelayMs(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 export function alertsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.RESEND_API_KEY && env.ALERTS_FROM);
+  return Boolean(env.RESEND_API_KEY && env.ALERTS_FROM && env.TOKEN_SECRET);
 }
 
 export function assertAlertSecrets(env: NodeJS.ProcessEnv = process.env): void {
-  if (alertsConfigured(env) && !env.TOKEN_SECRET) {
+  if (env.RESEND_API_KEY && env.ALERTS_FROM && !env.TOKEN_SECRET) {
     throw new Error("TOKEN_SECRET is required when RESEND_API_KEY and ALERTS_FROM are set");
   }
 }

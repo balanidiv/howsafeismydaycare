@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import pg from "pg";
-import { confirmSubscribe, sendAlertDigest, startSubscribe } from "../src/alerts.js";
+import {
+  confirmSubscribe,
+  lookupPendingConfirm,
+  sendAlertDigest,
+  startSubscribe,
+  unsubscribeByToken,
+} from "../src/alerts.js";
 import { resetPool } from "../src/db.js";
 import { sha256Hex, unsubscribeToken } from "../src/hash.js";
 import { migrate } from "../src/migrate.js";
@@ -92,8 +98,8 @@ dbTest("re-subscribe of an unsubscribed email does not re-enable mail until conf
   await db().query(`DELETE FROM subscribers`);
 
   const inserted = await db().query(
-    `INSERT INTO subscribers (email, confirmed_at, unsubscribed_at, unsubscribe_token_hash, last_event_id)
-     VALUES ('parent@example.com', now() - interval '7 days', now() - interval '1 day', $1, 0)
+    `INSERT INTO subscribers (email, confirmed_at, unsubscribed_at, unsubscribe_token_hash)
+     VALUES ('parent@example.com', now() - interval '7 days', now() - interval '1 day', $1)
      RETURNING id`,
     [sha256Hex("old-token")]
   );
@@ -183,13 +189,13 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
 
   const secret = "test-unsub-secret";
   const a = await db().query(
-    `INSERT INTO subscribers (email, confirmed_at, last_event_id, unsubscribe_token_hash)
-     VALUES ('a@example.com', now(), 0, $1) RETURNING id`,
+    `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
+     VALUES ('a@example.com', now(), $1) RETURNING id`,
     [sha256Hex(unsubscribeToken(1, secret))]
   );
   const b = await db().query(
-    `INSERT INTO subscribers (email, confirmed_at, last_event_id, unsubscribe_token_hash)
-     VALUES ('b@example.com', now(), 0, $1) RETURNING id`,
+    `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
+     VALUES ('b@example.com', now(), $1) RETURNING id`,
     [sha256Hex(unsubscribeToken(2, secret))]
   );
   const idA = a.rows[0].id as number;
@@ -226,6 +232,8 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
     sendEmail: async (msg) => {
       to.push(msg.to);
       unsub.add(msg.headers?.["List-Unsubscribe"] || "");
+      assert.equal(msg.html.includes("new_violation"), false);
+      assert.match(msg.html, /New finding|New severe finding|New moderate finding/);
       if (msg.to === "a@example.com") throw new Error("Resend 500");
     },
   });
@@ -235,7 +243,9 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
   assert.equal(unsub.size, 2);
 
   const watermarks = await db().query(
-    `SELECT email, last_event_id FROM subscribers WHERE id IN ($1, $2) ORDER BY email`,
+    `SELECT s.email, ss.last_event_id
+     FROM subscribers s JOIN subscriptions ss ON ss.subscriber_id = s.id
+     WHERE s.id IN ($1, $2) ORDER BY s.email`,
     [idA, idB]
   );
   assert.equal(Number(watermarks.rows[0].last_event_id), 0);
@@ -370,4 +380,218 @@ dbTest("overlapping refresh exits cleanly without a running row", async () => {
     await holder.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);
     holder.release();
   }
+});
+
+dbTest("unsubscribe deletes all subscriptions so they are not revived", async () => {
+  await seedFacility("112236");
+  await seedFacility("100");
+  await db().query(`DELETE FROM subscriptions`);
+  await db().query(`DELETE FROM subscribers`);
+  const secret = "test-unsub-secret";
+  const sub = await db().query(
+    `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
+     VALUES ('gone@example.com', now(), $1) RETURNING id`,
+    [sha256Hex("placeholder")]
+  );
+  const id = sub.rows[0].id as number;
+  const raw = unsubscribeToken(id, secret);
+  await db().query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
+    id,
+    sha256Hex(raw),
+  ]);
+  await seedFacility("200");
+  await db().query(
+    `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, '112236'), ($1, '100')`,
+    [id]
+  );
+  const result = await unsubscribeByToken(raw, db());
+  assert.equal(result.ok, true);
+  const left = await db().query(`SELECT count(*)::int AS n FROM subscriptions WHERE subscriber_id = $1`, [id]);
+  assert.equal(left.rows[0].n, 0);
+  const row = await db().query(`SELECT unsubscribed_at IS NOT NULL AS gone FROM subscribers WHERE id = $1`, [id]);
+  assert.equal(row.rows[0].gone, true);
+
+  await db().query(`DELETE FROM pending_subscriptions`);
+  const token = "bb".repeat(32);
+  await db().query(
+    `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
+     VALUES ('gone@example.com', '200', $1, now() + interval '1 hour')`,
+    [sha256Hex(token)]
+  );
+  const confirmed = await confirmSubscribe(token, db(), { TOKEN_SECRET: secret });
+  assert.equal(confirmed.ok, true);
+  const revived = await db().query(
+    `SELECT operation_number FROM subscriptions WHERE subscriber_id = $1 ORDER BY operation_number`,
+    [id]
+  );
+  assert.equal(revived.rowCount, 1);
+  assert.equal(revived.rows[0].operation_number, "200");
+});
+
+dbTest("startSubscribe rejects facilities removed from Texas records", async () => {
+  await seedFacility("112236");
+  await db().query(`UPDATE facilities SET removed_from_source = true WHERE operation_number = '112236'`);
+  const started = await startSubscribe({
+    email: "later@example.com",
+    operationNumber: "112236",
+    env: {
+      RESEND_API_KEY: "re_test",
+      ALERTS_FROM: "alerts@example.com",
+      TOKEN_SECRET: "test-unsub-secret",
+      DATABASE_URL: TEST_URL,
+    },
+    db: db(),
+    sendEmail: async () => {
+      throw new Error("should not send");
+    },
+  });
+  assert.equal(started.ok, false);
+  assert.equal(started.reason, "removed_facility");
+});
+
+dbTest("003 puts last_event_id on subscriptions and drops alert_queue", async () => {
+  const onSubs = await db().query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'last_event_id'`
+  );
+  assert.equal(onSubs.rowCount, 1);
+  const onSubscribers = await db().query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'subscribers' AND column_name = 'last_event_id'`
+  );
+  assert.equal(onSubscribers.rowCount, 0);
+  const queue = await db().query(`SELECT to_regclass('public.alert_queue') AS t`);
+  assert.equal(queue.rows[0].t, null);
+});
+
+dbTest("GET confirm lookup does not consume the pending row", async () => {
+  await seedFacility();
+  await db().query(`DELETE FROM pending_subscriptions`);
+  const token = "aa".repeat(32);
+  await db().query(
+    `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
+     VALUES ('peek@example.com', '112236', $1, now() + interval '1 hour')`,
+    [sha256Hex(token)]
+  );
+  const peeked = await lookupPendingConfirm(token, db());
+  assert.equal(peeked.ok, true);
+  const still = await db().query(
+    `SELECT count(*)::int AS n FROM pending_subscriptions WHERE confirm_token_hash = $1`,
+    [sha256Hex(token)]
+  );
+  assert.equal(still.rows[0].n, 1);
+  const confirmed = await confirmSubscribe(token, db(), { TOKEN_SECRET: "test-unsub-secret" });
+  assert.equal(confirmed.ok, true);
+  const gone = await db().query(
+    `SELECT count(*)::int AS n FROM pending_subscriptions WHERE confirm_token_hash = $1`,
+    [sha256Hex(token)]
+  );
+  assert.equal(gone.rows[0].n, 0);
+});
+
+dbTest("per-subscription watermark does not skip unsent events on the first facility", async () => {
+  await seedFacility("100");
+  await seedFacility("200");
+  await db().query(`DELETE FROM email_log`);
+  await db().query(`DELETE FROM subscriptions`);
+  await db().query(`DELETE FROM subscribers`);
+  await db().query(`DELETE FROM diff_events`);
+  const ev100 = await db().query(
+    `INSERT INTO diff_events (event_type, operation_number, operation_id, source_key, content_hash, payload, alertable)
+     VALUES ('new_violation', '100', '1', 'nc-a', 'h-a', '{"standard_risk_level":"High"}'::jsonb, true)
+     RETURNING id`
+  );
+  const firstId = Number(ev100.rows[0].id);
+  const secret = "test-unsub-secret";
+  const sub = await db().query(
+    `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
+     VALUES ('two@example.com', now(), $1) RETURNING id`,
+    [sha256Hex("x")]
+  );
+  const id = sub.rows[0].id as number;
+  await db().query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
+    id,
+    sha256Hex(unsubscribeToken(id, secret)),
+  ]);
+  await db().query(
+    `INSERT INTO subscriptions (subscriber_id, operation_number, last_event_id) VALUES ($1, '100', 0)`,
+    [id]
+  );
+  const ev200 = await db().query(
+    `INSERT INTO diff_events (event_type, operation_number, operation_id, source_key, content_hash, payload, alertable)
+     VALUES ('new_inspection', '200', '2', 'act-b', 'h-b', '{}'::jsonb, true)
+     RETURNING id`
+  );
+  const secondId = Number(ev200.rows[0].id);
+  await db().query(
+    `INSERT INTO subscriptions (subscriber_id, operation_number, last_event_id) VALUES ($1, '200', $2)`,
+    [id, secondId]
+  );
+  const seen: string[] = [];
+  await sendAlertDigest({
+    env: {
+      RESEND_API_KEY: "re_test",
+      ALERTS_FROM: "alerts@example.com",
+      PUBLIC_BASE_URL: "https://howsafe.example",
+      TOKEN_SECRET: secret,
+      DATABASE_URL: TEST_URL,
+    },
+    db: db(),
+    sendEmail: async (msg) => {
+      seen.push(msg.html);
+    },
+  });
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /New severe finding/);
+  assert.equal(seen[0].includes("New inspection"), false);
+  const marks = await db().query(
+    `SELECT operation_number, last_event_id FROM subscriptions WHERE subscriber_id = $1 ORDER BY operation_number`,
+    [id]
+  );
+  assert.ok(Number(marks.rows[0].last_event_id) >= firstId);
+  assert.equal(Number(marks.rows[1].last_event_id), secondId);
+});
+
+dbTest("non-baseline refresh emits facility_removed when a facility drops out", async () => {
+  await db().query(`DELETE FROM violations`);
+  await db().query(`DELETE FROM inspections`);
+  await db().query(`DELETE FROM facilities`);
+  await db().query(`DELETE FROM diff_events`);
+  await db().query(`DELETE FROM refresh_runs`);
+  const allOps = [1, 2, 3, 4, 5].map((i) => ({
+    operation_id: String(i),
+    operation_number: String(100 + i),
+    operation_name: `Care ${i}`,
+    city: "AUSTIN",
+    operation_status: "Y",
+    temporarily_closed: "NO",
+    operation_type: "Licensed Center",
+  }));
+  await refreshTexas({
+    delayMs: 0,
+    retries: 0,
+    sendAlerts: false,
+    markRemoved: true,
+    fetchImpl: sodaFetch({ operations: allOps, activities: [], deficiencies: [] }),
+    sleep: async () => undefined,
+  });
+  const second = await refreshTexas({
+    delayMs: 0,
+    retries: 0,
+    sendAlerts: false,
+    markRemoved: true,
+    fetchImpl: sodaFetch({ operations: allOps.slice(0, 4), activities: [], deficiencies: [] }),
+    sleep: async () => undefined,
+  });
+  assert.ok(second.events >= 1);
+  const removed = await db().query(
+    `SELECT event_type, alertable, operation_number FROM diff_events WHERE event_type = 'facility_removed'`
+  );
+  assert.equal(removed.rowCount, 1);
+  assert.equal(removed.rows[0].alertable, true);
+  assert.equal(removed.rows[0].operation_number, "105");
+  const flag = await db().query(
+    `SELECT removed_from_source FROM facilities WHERE operation_number = '105'`
+  );
+  assert.equal(flag.rows[0].removed_from_source, true);
 });

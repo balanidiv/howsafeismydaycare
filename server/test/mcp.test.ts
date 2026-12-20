@@ -127,6 +127,29 @@ test("get_facility_record includes official URL, parent words, and our grade not
   assert.ok(found.grade.letter);
 });
 
+test("get_facility_record includes removed_from_source and last_seen", async () => {
+  const dropped = {
+    ...facility,
+    operation_number: "999001",
+    removed_from_source: true,
+    last_seen: "2026-05-01T12:00:00.000Z",
+  };
+  const db = {
+    query: async (sql: string, params: unknown[] = []) => {
+      const s = sql.replace(/\s+/g, " ");
+      if (s.includes("FROM facilities") && s.includes("LIMIT 1")) {
+        return { rows: params[0] === "999001" ? [dropped] : [] };
+      }
+      return { rows: [] };
+    },
+  };
+  const rec = await handleGetFacilityRecord(db as never, "999001");
+  assert.equal("error" in rec, false);
+  const found = rec as { removed_from_source: boolean; last_seen: string };
+  assert.equal(found.removed_from_source, true);
+  assert.match(found.last_seen, /^2026-05-01T12:00:00/);
+});
+
 test("get_facility_record 404s as not_found", async () => {
   const rec = await handleGetFacilityRecord(fakeDb(), "missing");
   assert.equal((rec as { error: string }).error, "not_found");

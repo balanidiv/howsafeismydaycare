@@ -11,7 +11,8 @@ export type EventType =
   | "new_violation"
   | "violation_corrected"
   | "license_status_changed"
-  | "new_inspection";
+  | "new_inspection"
+  | "facility_removed";
 
 export type ExistingRow = {
   content_hash: string;
@@ -166,4 +167,32 @@ export function planViolations(
     }
   }
   return { writes, events, seenKeys };
+}
+
+export function planFacilityRemoved(
+  rows: Array<{
+    operation_id: string;
+    operation_number?: string | null;
+    last_seen?: Date | string | null;
+    operation_name?: string | null;
+  }>
+): PlannedEvent[] {
+  const events: PlannedEvent[] = [];
+  for (const row of rows) {
+    const key = String(row.operation_id || "");
+    if (!key) continue;
+    const lastSeen = row.last_seen ? new Date(row.last_seen).toISOString() : "";
+    events.push({
+      event_type: "facility_removed",
+      operation_id: key,
+      operation_number: row.operation_number ? String(row.operation_number) : null,
+      source_key: key,
+      content_hash: stableHash({ removed: true, last_seen: lastSeen }),
+      payload: {
+        last_seen: lastSeen || null,
+        operation_name: row.operation_name,
+      },
+    });
+  }
+  return events;
 }

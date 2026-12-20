@@ -10,7 +10,8 @@ import {
   sodaDelayMs,
 } from "./config.js";
 import { paginateByIds, paginateSoda, type FetchLike, type SleepFn } from "./soda.js";
-import { markMissing, upsertFacilities, upsertInspections, upsertViolations } from "./upsert.js";
+import { planFacilityRemoved } from "./diff.js";
+import { insertEvents, markMissing, upsertFacilities, upsertInspections, upsertViolations } from "./upsert.js";
 import { sendAlertDigest } from "./alerts.js";
 
 export type RefreshOptions = {
@@ -184,6 +185,7 @@ async function runRefresh(
       const fac = await upsertFacilities(client, operations, runId, alertable);
       const insp = await upsertInspections(client, activities, runId, fac.numberByOpId, alertable);
       const viol = await upsertViolations(client, deficiencies, runId, fac.numberByOpId, alertable);
+      let removedEvents = 0;
       if (opts.markRemoved !== false) {
         const partial = Boolean(opts.city || opts.operationLimit || opts.maxPages);
         const scoped = partial ? opIds : undefined;
@@ -206,9 +208,17 @@ async function runRefresh(
         if (!skipRemove) {
           await client.query("BEGIN");
           try {
-            await markMissing(client, "facilities", "operation_id", fac.keys, seenAt, scoped);
+            const markedFac = await markMissing(client, "facilities", "operation_id", fac.keys, seenAt, scoped);
             await markMissing(client, "inspections", "activity_id", insp.keys, seenAt, scoped);
             await markMissing(client, "violations", "non_compliance_id", viol.keys, seenAt, scoped);
+            if (alertable && markedFac.rows.length) {
+              removedEvents = await insertEvents(
+                client,
+                runId,
+                planFacilityRemoved(markedFac.rows),
+                true
+              );
+            }
             await client.query("COMMIT");
           } catch (err) {
             await client.query("ROLLBACK");
@@ -220,7 +230,7 @@ async function runRefresh(
         facilities: operations.length,
         inspections: activities.length,
         violations: deficiencies.length,
-        events: fac.events + insp.events + viol.events,
+        events: fac.events + insp.events + viol.events + removedEvents,
       };
     });
     events = result.events;

@@ -285,6 +285,13 @@ export async function applyViolationWrites(client: pg.PoolClient, writes: Planne
   }
 }
 
+export type MarkedFacility = {
+  operation_id: string;
+  operation_number: string;
+  last_seen: Date | string;
+  operation_name: string | null;
+};
+
 export async function markMissing(
   client: pg.PoolClient,
   table: "facilities" | "inspections" | "violations",
@@ -292,23 +299,24 @@ export async function markMissing(
   seenKeys: string[],
   seenAt: Date,
   scopedOperationIds?: string[]
-): Promise<number> {
+): Promise<{ count: number; rows: MarkedFacility[] }> {
+  const returning = table === "facilities" ? " RETURNING operation_id, operation_number, last_seen, operation_name" : "";
   if (scopedOperationIds && scopedOperationIds.length) {
     const res = await client.query(
       `UPDATE ${table} SET removed_from_source = true
        WHERE last_seen < $1 AND ${keyColumn} <> ALL($2)
-         AND operation_id = ANY($3) AND removed_from_source = false`,
+         AND operation_id = ANY($3) AND removed_from_source = false${returning}`,
       [seenAt, seenKeys, scopedOperationIds]
     );
-    return res.rowCount ?? 0;
+    return { count: res.rowCount ?? 0, rows: (res.rows || []) as MarkedFacility[] };
   }
-  if (!seenKeys.length) return 0;
+  if (!seenKeys.length) return { count: 0, rows: [] };
   const res = await client.query(
     `UPDATE ${table} SET removed_from_source = true
-     WHERE last_seen < $1 AND ${keyColumn} <> ALL($2) AND removed_from_source = false`,
+     WHERE last_seen < $1 AND ${keyColumn} <> ALL($2) AND removed_from_source = false${returning}`,
     [seenAt, seenKeys]
   );
-  return res.rowCount ?? 0;
+  return { count: res.rowCount ?? 0, rows: (res.rows || []) as MarkedFacility[] };
 }
 
 async function inChunks<T>(

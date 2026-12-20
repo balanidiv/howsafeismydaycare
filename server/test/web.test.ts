@@ -98,6 +98,112 @@ test("error middleware returns a generic MCP JSON 500", () => {
   assert.match(res.body, /Internal server error/);
 });
 
+test("GET /tx/:n serves a removed facility with a banner instead of 404", async () => {
+  const db = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM facilities") && sql.includes("operation_number")) {
+        return {
+          rows: [
+            {
+              operation_id: "95997",
+              operation_number: "112236",
+              operation_name: "Example Care",
+              operation_type: "Licensed Center",
+              operation_status: "Y",
+              temporarily_closed: "NO",
+              address_line: "1 Main",
+              location_address: "1 Main Austin TX",
+              city: "AUSTIN",
+              county: "TRAVIS",
+              zipcode: "78701",
+              phone_number: null,
+              total_capacity: "10",
+              licensed_to_serve_ages: "Infant",
+              hours_of_operation: null,
+              days_of_operation: null,
+              type_of_issuance: null,
+              issuance_date: null,
+              adverse_action: "NO",
+              corrective_action: "NO",
+              website_address: null,
+              source_url: null,
+              raw: { operation_status: "Y", temporarily_closed: "NO" },
+              content_hash: "x",
+              removed_from_source: true,
+              last_seen: "2026-05-01T12:00:00.000Z",
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    },
+  };
+  const app = createApp({ PUBLIC_BASE_URL: "http://127.0.0.1" }, { db: db as never });
+  const server = await listen(app);
+  try {
+    const { port } = server.address() as AddressInfo;
+    const res = await fetch(`http://127.0.0.1:${port}/tx/112236`);
+    const body = await res.text();
+    assert.equal(res.status, 200);
+    assert.match(body, /No longer in Texas records as of/);
+    assert.match(body, /Last known record below/);
+    assert.match(body, /g-closed/);
+    assert.equal(body.includes("That operation number is not in the Texas snapshot"), false);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("GET /confirm is prefetch-safe and POST completes confirmation", async () => {
+  const sqls: string[] = [];
+  const db = {
+    query: async (sql: string, params: unknown[] = []) => {
+      sqls.push(sql.replace(/\s+/g, " ").trim());
+      if (sql.includes("pending_subscriptions") && sql.includes("SELECT")) {
+        return { rowCount: 1, rows: [{ id: 1, email: "a@b.c", operation_number: "112236" }] };
+      }
+      if (sql.includes("FROM facilities")) {
+        return {
+          rows: [{ operation_number: "112236", operation_name: "Example", removed_from_source: false }],
+        };
+      }
+      if (sql.includes("max(id)")) return { rows: [{ n: 0 }] };
+      if (sql.includes("INSERT INTO subscribers")) return { rows: [{ id: 1 }] };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const app = createApp(
+    { PUBLIC_BASE_URL: "http://127.0.0.1", TOKEN_SECRET: "test-unsub-secret" },
+    { db: db as never }
+  );
+  const server = await listen(app);
+  try {
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+    const getRes = await fetch(`${base}/confirm?token=abc`);
+    const getBody = await getRes.text();
+    assert.equal(getRes.status, 200);
+    assert.match(getBody, /method="post"/i);
+    assert.match(getBody, /Confirm subscription/);
+    assert.equal(sqls.some((s) => /DELETE FROM pending_subscriptions/.test(s)), false);
+    assert.equal(sqls.some((s) => /INSERT INTO subscribers/.test(s)), false);
+
+    sqls.length = 0;
+    const postRes = await fetch(`${base}/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "token=abc",
+    });
+    const postBody = await postRes.text();
+    assert.equal(postRes.status, 200);
+    assert.match(postBody, /Subscription confirmed/);
+    assert.ok(sqls.some((s) => /INSERT INTO subscribers/.test(s)));
+    assert.ok(sqls.some((s) => /DELETE FROM pending_subscriptions/.test(s)));
+  } finally {
+    await closeServer(server);
+  }
+});
+
 test("a throwing query returns generic 500 and the process stays up", async () => {
   const db = {
     query: async () => {

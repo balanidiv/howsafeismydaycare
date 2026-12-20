@@ -14,9 +14,9 @@ import {
   type ViolationRow,
 } from "./queries.js";
 
-function fmtDate(iso: string | null | undefined): string {
+function fmtDate(iso: string | Date | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = iso instanceof Date ? iso : new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
   return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
@@ -110,6 +110,8 @@ export function renderFacilityPage(opts: {
   const { facility, inspections, violations } = opts;
   const { grade, driver } = gradeFacility(facility, inspections, violations);
   const scar = isScarDriver(driver) ? " is-scar" : "";
+  const removed = Boolean(facility.removed_from_source);
+  const tileCls = removed ? "g-closed" : grade.cls;
   const zip = zipOf(facility);
   const hhsc = hhscRecordUrl(facility.operation_id);
   const last = lastInspection(inspections);
@@ -159,12 +161,17 @@ export function renderFacilityPage(opts: {
 
   const noticeMsg = noticeText(opts.notice);
   const notice = noticeMsg ? `<div class="status">${escapeHtml(noticeMsg)}</div>` : "";
+  const removedBanner = removed
+    ? `<div class="removed-banner" role="status">No longer in Texas records as of ${escapeHtml(fmtDate(facility.last_seen))}. Last known record below.</div>`
+    : "";
+  const alertsHtml = subscribeForm(facility.operation_number, opts.env, { removed });
   const body = `
   <div class="wrap">
     <div class="page">
       <p class="crumb"><a href="/">Search</a> / ${escapeHtml(facility.city || "Texas")}</p>
+      ${removedBanner}
       <div class="folder-head"><div class="title-row">
-        <div class="grade-tile grade-lg ${escapeHtml(grade.cls)}" title="${escapeHtml(grade.label)}">${escapeHtml(grade.letter)}</div>
+        <div class="grade-tile grade-lg ${escapeHtml(tileCls)}" title="${escapeHtml(removed ? "No longer in Texas records" : grade.label)}">${escapeHtml(grade.letter)}</div>
         <p class="grade-driver${scar}">${escapeHtml(driver)}</p>
         <div>
           <div class="kicker">${escapeHtml(facility.operation_type || "")} · #${escapeHtml(facility.operation_number)} · ${escapeHtml(facility.city || "Texas")} TX${zip ? " " + zip : ""}</div>
@@ -186,7 +193,7 @@ export function renderFacilityPage(opts: {
         <p>Hours ${escapeHtml(facility.hours_of_operation || "—")} · ${escapeHtml(facility.days_of_operation || "")} · Adverse action: ${escapeHtml(facility.adverse_action || "—")} · Corrective action: ${escapeHtml(facility.corrective_action || "—")}</p>
       </div>
       ${notice}
-      <div class="section"><h2>Email alerts</h2>${subscribeForm(facility.operation_number, opts.env)}</div>
+      <div class="section"><h2>Email alerts</h2>${alertsHtml}</div>
       <div class="section"><h2>Inspections</h2>${inspectHtml}</div>
       <div class="section"><h2>Findings</h2>${defHtml}</div>
     </div>
@@ -222,4 +229,21 @@ export function renderAbout(): string {
 export function renderSimple(title: string, message: string): string {
   const body = `<div class="wrap"><div class="page"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/">Back to search</a></p></div></div>`;
   return layout({ title: `${title} · How Safe Is My Daycare?`, body });
+}
+
+export function renderConfirmPage(opts: { token: string; valid: boolean; operationNumber?: string }): string {
+  if (!opts.valid) {
+    return renderSimple("Could not confirm", "That confirmation link is invalid or expired.");
+  }
+  const body = `<div class="wrap"><div class="page">
+    <h1>Confirm email alerts</h1>
+    <p>Click the button below to finish subscribing${opts.operationNumber ? ` to operation #${escapeHtml(opts.operationNumber)}` : ""}.</p>
+    <form method="post" action="/confirm">
+      <input type="hidden" name="token" value="${escapeHtml(opts.token)}" />
+      <button type="submit">Confirm subscription</button>
+    </form>
+    <p class="muted">Grade is ours, not the state's.</p>
+    <p><a href="/">Back to search</a></p>
+  </div></div>`;
+  return layout({ title: "Confirm subscription · How Safe Is My Daycare?", body });
 }

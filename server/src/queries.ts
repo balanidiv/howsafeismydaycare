@@ -28,6 +28,7 @@ export type FacilityRow = {
   raw: Record<string, unknown>;
   content_hash: string;
   removed_from_source: boolean;
+  last_seen?: Date | string | null;
 };
 
 export type InspectionRow = {
@@ -272,6 +273,8 @@ export function facilityRecord(
       uncorrectedHigh: grade.uncorrectedHigh,
     },
     official_url: hhscRecordUrl(facility.operation_id),
+    removed_from_source: Boolean(facility.removed_from_source),
+    last_seen: facility.last_seen ? new Date(facility.last_seen).toISOString() : null,
     inspections,
     violations,
   };

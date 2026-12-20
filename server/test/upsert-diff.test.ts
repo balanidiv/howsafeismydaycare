@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { planFacilities, planInspections, planViolations } from "../src/diff.js";
+import { planFacilities, planFacilityRemoved, planInspections, planViolations } from "../src/diff.js";
 import { stableHash, violationBusinessFields } from "../src/hash.js";
 import { partitionWrites } from "../src/upsert.js";
 
@@ -83,6 +83,21 @@ test("new inspection emits new_inspection; identical rewrite does not", () => {
   ]);
   const again = planInspections(existing, [row]);
   assert.equal(again.events.length, 0);
+});
+
+test("planFacilityRemoved emits one facility_removed event per transition", () => {
+  const events = planFacilityRemoved([
+    {
+      operation_id: "1",
+      operation_number: "100",
+      last_seen: "2026-04-01T00:00:00.000Z",
+      operation_name: "Alpha",
+    },
+  ]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].event_type, "facility_removed");
+  assert.equal(events[0].operation_number, "100");
+  assert.equal(events[0].payload.last_seen, "2026-04-01T00:00:00.000Z");
 });
 
 test("partitionWrites skips unchanged hashes and only touches last_seen keys", () => {

@@ -88,13 +88,14 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 
 Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv `--city=AUSTIN --limit=25 --no-alerts`.
 
-### Alerts (when both mail env vars are set)
+### Alerts (when `RESEND_API_KEY`, `ALERTS_FROM`, and `TOKEN_SECRET` are set)
 
-- Per-facility form on `/tx/{operation_number}`
-- Double opt-in confirm link
-- One-click unsubscribe (`List-Unsubscribe` + HTTPS link, GET and POST)
-- After refresh: digest by `last_event_id` watermark (not calendar-day dedupe)
+- Per-facility form on `/tx/{operation_number}` (hidden when the facility is no longer in Texas records)
+- Double opt-in: GET `/confirm` is a prefetch-safe page; POST completes confirmation
+- One-click unsubscribe (`List-Unsubscribe` + HTTPS link, GET and POST) sets `unsubscribed_at` and deletes all `subscriptions` rows
+- After refresh: digest by per-subscription `last_event_id` watermark (plain-English event lines; not calendar-day dedupe)
 - First successful refresh is baseline only (events are stored, not alertable)
+- A facility dropping out of SODA on a later complete pull emits one `facility_removed` alert
 - Confirm mails capped at **30/day**; digests share the remaining **100/day** Resend budget
 - Subscribe is rate-limited (5/hour/IP, 3/day/email); pending rows expire in 48h
 - Confirm/unsubscribe tokens are SHA-256 hashed; unsubscribe tokens are stable per subscriber
@@ -103,9 +104,9 @@ Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv
 
 History is kept. Rows are never deleted; `removed_from_source` is set when a key disappears from SODA.
 
-Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (`last_event_id`, stable hashed unsubscribe token), `subscriptions`, `pending_subscriptions`, plus `alert_queue` / `email_log` for the digest cap.
+Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (stable hashed unsubscribe token), `subscriptions` (`last_event_id` per facility), `pending_subscriptions`, plus `email_log` for the digest cap.
 
-Diff events (`new_violation`, `violation_corrected`, `license_status_changed`, `new_inspection`) are keyed by `(event_type, source_key, content_hash)` so a SODA rewrite of the same business fields is a no-op.
+Diff events (`new_violation`, `violation_corrected`, `license_status_changed`, `new_inspection`, `facility_removed`) are keyed by `(event_type, source_key, content_hash)` so a SODA rewrite of the same business fields is a no-op.
 
 ## MCP
 

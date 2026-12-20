@@ -10,6 +10,7 @@
   --grade-c: #c47b1a;
   --grade-d: #9a4a12;
   --grade-f: #b42318;
+  --closed: #6b6b6b;
   --google-blue: #4285F4;
   --google-star: #F4B400;
   --radius: 18px;
@@ -269,6 +270,16 @@ a:hover { color: var(--grade-f); }
 .g-D { background: var(--grade-d); }
 .g-F, .g-X { background: var(--grade-f); }
 .g-Z { background: var(--ink); }
+.g-closed, .grade-tile.is-removed { background: var(--closed); }
+
+.removed-banner {
+  background: #eceae6;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  margin: 0 0 18px;
+  font-weight: 600;
+}
 
 .high-word {
   display: inline-block;

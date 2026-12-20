@@ -6,6 +6,7 @@ export const NOTICE: Record<string, string> = {
   email_limited: "Too many subscription attempts for this address. Try again tomorrow.",
   subscribe_failed: "Could not start a subscription.",
   unknown_facility: "That operation number is not in the Texas snapshot.",
+  removed_facility: "Alerts are unavailable because this facility is no longer in Texas records.",
 };
 
 export function noticeText(code: unknown): string {

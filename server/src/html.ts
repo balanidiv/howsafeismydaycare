@@ -83,7 +83,14 @@ export function alertsComingSoon(): string {
   return `<p class="muted">Email alerts coming soon.</p>`;
 }
 
-export function subscribeForm(operationNumber: string, env?: NodeJS.ProcessEnv): string {
+export function subscribeForm(
+  operationNumber: string,
+  env?: NodeJS.ProcessEnv,
+  opts?: { removed?: boolean }
+): string {
+  if (opts?.removed) {
+    return `<p class="muted">Alerts are unavailable because this facility is no longer in Texas records.</p>`;
+  }
   if (!alertsConfigured(env)) return alertsComingSoon();
   return `<form class="search" method="post" action="/tx/${escapeHtml(operationNumber)}/subscribe">
     <label for="email">Email alerts for this file</label>

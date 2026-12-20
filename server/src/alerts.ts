@@ -9,6 +9,7 @@ import {
   SUBSCRIBE_EMAIL_MAX_PER_DAY,
 } from "./config.js";
 import { getPool } from "./db.js";
+import { parentRiskWord } from "./grade.js";
 import { newToken, sha256Hex, tokenSecret, unsubscribeToken } from "./hash.js";
 import { getFacilityByNumber } from "./queries.js";
 
@@ -105,6 +106,31 @@ function unsubscribeHeaders(base: string, rawToken: string): Record<string, stri
   };
 }
 
+export function digestEventLabel(
+  eventType: string,
+  payload: Record<string, unknown> = {}
+): string {
+  switch (eventType) {
+    case "new_violation": {
+      const word = parentRiskWord(payload.standard_risk_level);
+      if (word === "severe") return "New severe finding";
+      if (word === "moderate") return "New moderate finding";
+      if (word === "minor") return "New minor finding";
+      return "New finding";
+    }
+    case "violation_corrected":
+      return "Finding corrected";
+    case "license_status_changed":
+      return "License status changed";
+    case "new_inspection":
+      return "New inspection";
+    case "facility_removed":
+      return "No longer in Texas records";
+    default:
+      return "File update";
+  }
+}
+
 export async function startSubscribe(opts: {
   email: string;
   operationNumber: string;
@@ -119,6 +145,7 @@ export async function startSubscribe(opts: {
   const db = opts.db || getPool();
   const facility = await getFacilityByNumber(db, opts.operationNumber);
   if (!facility) return { ok: false, reason: "unknown_facility" };
+  if (facility.removed_from_source) return { ok: false, reason: "removed_facility" };
 
   const recent = await db.query(
     `SELECT count(*)::int AS n FROM pending_subscriptions
@@ -161,6 +188,24 @@ export async function startSubscribe(opts: {
   return { ok: true };
 }
 
+export async function lookupPendingConfirm(
+  token: string,
+  db: pg.Pool = getPool()
+): Promise<{ ok: boolean; reason?: string; operationNumber?: string }> {
+  if (!token) return { ok: false, reason: "bad_token" };
+  const hash = sha256Hex(token);
+  const pending = await db.query(
+    `SELECT id, operation_number FROM pending_subscriptions
+     WHERE confirm_token_hash = $1 AND expires_at > now()`,
+    [hash]
+  );
+  if (!pending.rowCount) return { ok: false, reason: "bad_token" };
+  const row = pending.rows[0] as { operation_number: string };
+  const facility = await getFacilityByNumber(db, row.operation_number);
+  if (!facility) return { ok: false, reason: "unknown_facility" };
+  return { ok: true, operationNumber: row.operation_number };
+}
+
 export async function confirmSubscribe(
   token: string,
   db: pg.Pool = getPool(),
@@ -180,21 +225,20 @@ export async function confirmSubscribe(
   const maxEvent = await db.query(`SELECT COALESCE(max(id), 0)::bigint AS n FROM diff_events`);
   const watermark = maxEvent.rows[0].n;
   const upsert = await db.query(
-    `INSERT INTO subscribers (email, confirmed_at, last_event_id)
-     VALUES ($1, now(), $2)
+    `INSERT INTO subscribers (email, confirmed_at)
+     VALUES ($1, now())
      ON CONFLICT (email) DO UPDATE SET
        confirmed_at = COALESCE(subscribers.confirmed_at, now()),
-       unsubscribed_at = NULL,
-       last_event_id = GREATEST(subscribers.last_event_id, EXCLUDED.last_event_id)
+       unsubscribed_at = NULL
      RETURNING id`,
-    [row.email, watermark]
+    [row.email]
   );
   const subscriberId = upsert.rows[0].id as number;
   await ensureUnsubscribeHash(db, subscriberId, env);
   await db.query(
-    `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, $2)
+    `INSERT INTO subscriptions (subscriber_id, operation_number, last_event_id) VALUES ($1, $2, $3)
      ON CONFLICT (subscriber_id, operation_number) DO NOTHING`,
-    [subscriberId, row.operation_number]
+    [subscriberId, row.operation_number, watermark]
   );
   await db.query(`DELETE FROM pending_subscriptions WHERE id = $1`, [row.id]);
   return { ok: true };
@@ -205,11 +249,26 @@ export async function unsubscribeByToken(
   db: pg.Pool = getPool()
 ): Promise<{ ok: boolean }> {
   const hash = sha256Hex(token);
-  const res = await db.query(
-    `UPDATE subscribers SET unsubscribed_at = now() WHERE unsubscribe_token_hash = $1 RETURNING id`,
-    [hash]
-  );
-  return { ok: Boolean(res.rowCount) };
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const res = await client.query(
+      `UPDATE subscribers SET unsubscribed_at = now() WHERE unsubscribe_token_hash = $1 RETURNING id`,
+      [hash]
+    );
+    if (!res.rowCount) {
+      await client.query("ROLLBACK");
+      return { ok: false };
+    }
+    await client.query(`DELETE FROM subscriptions WHERE subscriber_id = $1`, [res.rows[0].id]);
+    await client.query("COMMIT");
+    return { ok: true };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function sendAlertDigest(opts: {
@@ -223,7 +282,7 @@ export async function sendAlertDigest(opts: {
   const db = opts.db || getPool();
   const remaining = await remainingDigestToday(db);
   const pending = await db.query(
-    `SELECT s.id, s.email, s.last_event_id
+    `SELECT s.id, s.email
      FROM subscribers s
      WHERE s.confirmed_at IS NOT NULL AND s.unsubscribed_at IS NULL
      ORDER BY s.id`
@@ -239,13 +298,13 @@ export async function sendAlertDigest(opts: {
 
   for (const sub of pending.rows) {
     const events = await db.query(
-      `SELECT e.id, e.event_type, e.operation_number, e.operation_id, e.payload
-       FROM diff_events e
-       JOIN subscriptions sub ON sub.operation_number = e.operation_number AND sub.subscriber_id = $1
-       WHERE e.alertable = true AND e.id > $2
+      `SELECT e.id, e.event_type, e.operation_number, e.operation_id, e.payload, ss.id AS subscription_id
+       FROM subscriptions ss
+       JOIN diff_events e ON e.operation_number = ss.operation_number
+       WHERE ss.subscriber_id = $1 AND e.alertable = true AND e.id > ss.last_event_id
        ORDER BY e.id
        LIMIT 80`,
-      [sub.id, sub.last_event_id]
+      [sub.id]
     );
     if (!events.rowCount) continue;
     if (slots <= 0) {
@@ -256,7 +315,10 @@ export async function sendAlertDigest(opts: {
       .map((ev: Record<string, unknown>) => {
         const num = String(ev.operation_number || "");
         const oid = String(ev.operation_id || "");
-        return `<li><strong>${escapeHtml(String(ev.event_type))}</strong> ·
+        const payload =
+          ev.payload && typeof ev.payload === "object" ? (ev.payload as Record<string, unknown>) : {};
+        const label = digestEventLabel(String(ev.event_type), payload);
+        return `<li><strong>${escapeHtml(label)}</strong> ·
           <a href="${base}/tx/${encodeURIComponent(num)}">${escapeHtml(num)}</a>
           · <a href="${hhscRecordUrl(oid)}">official HHSC record</a></li>`;
       })
@@ -274,8 +336,18 @@ export async function sendAlertDigest(opts: {
 <p>Grade is ours, not the state's.</p>`,
         headers: unsubscribeHeaders(base, rawUnsub),
       });
-      const maxId = events.rows[events.rows.length - 1].id;
-      await db.query(`UPDATE subscribers SET last_event_id = $2 WHERE id = $1`, [sub.id, maxId]);
+      const maxBySub = new Map<number, number>();
+      for (const ev of events.rows) {
+        const sid = Number(ev.subscription_id);
+        const id = Number(ev.id);
+        maxBySub.set(sid, Math.max(maxBySub.get(sid) || 0, id));
+      }
+      for (const [sid, maxId] of maxBySub) {
+        await db.query(
+          `UPDATE subscriptions SET last_event_id = $2 WHERE id = $1 AND last_event_id < $2`,
+          [sid, maxId]
+        );
+      }
       await db.query(`INSERT INTO email_log (kind, subscriber_id) VALUES ('digest', $1)`, [sub.id]);
       sent += 1;
       slots -= 1;
