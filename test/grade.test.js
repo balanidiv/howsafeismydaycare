@@ -192,8 +192,9 @@ var uvG = gradeOf(open, unverifiedHigh, unverifiedActs);
 assert(uvG.uncorrectedHigh === false, "unverified is not open High");
 assert(uvG.letter !== "F", "unverified High is not F, got " + uvG.letter);
 assert(uvG.letter === "B" || uvG.letter === "C", "unverified High sits in B/C, got " + uvG.letter);
-assert(gradeDriver(uvG, unverifiedHigh, unverifiedActs) === "1 severe violations in the last 24 months",
+assert(gradeDriver(uvG, unverifiedHigh, unverifiedActs) === "1 severe violation in the last 24 months",
   "unverified driver: " + gradeDriver(uvG, unverifiedHigh, unverifiedActs));
+assert(g.isScarDriver(gradeDriver(uvG, unverifiedHigh, unverifiedActs)) === true, "singular scar still counts");
 
 // Open High gate: both dates missing. Unverified-as-open is forbidden. Corrected High never forces F.
 var harshDefs = [def({ id: "prob", level: "High", desc: "745.8641 - Requirements during probation" })];
