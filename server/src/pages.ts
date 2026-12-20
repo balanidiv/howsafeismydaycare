@@ -25,6 +25,21 @@ function zipOf(op: FacilityRow): string {
   return String(op.zipcode || "").replace(/\s+/g, " ").trim().slice(0, 5);
 }
 
+function commaList(value: string | null | undefined, empty = "—"): string {
+  const parts = String(value ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length ? parts.join(", ") : empty;
+}
+
+function displayAddress(address: string | null | undefined, zip: string): string {
+  const addr = String(address || "").replace(/\s+/g, " ").trim();
+  if (!zip) return addr;
+  if (addr.includes(zip)) return addr;
+  return addr ? `${addr} · ${zip}` : zip;
+}
+
 function signed(n: number): string {
   if (n > 0) return "+" + n;
   if (n < 0) return "\u2212" + Math.abs(n);
@@ -64,9 +79,9 @@ export function renderHome(opts: {
           <h2>${escapeHtml(facility.operation_name || "Unnamed facility")}</h2>
           <div class="file-kicker">${escapeHtml(facility.operation_type || "Licensed operation")} · #${escapeHtml(facility.operation_number)} · ${escapeHtml(loc)}</div>
           ${high}
-          <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}">Learn more →</a>
         </div>
         <p class="grade-driver${scar}">${escapeHtml(driver)}</p>
+        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}">Learn more →</a>
       </article>`;
     })
     .join("");
@@ -141,7 +156,7 @@ export function renderFacilityPage(opts: {
             <div class="muted">Corrected at inspection: ${escapeHtml(d.corrected_at_inspection || "—")} · Corrected ${escapeHtml(fmtDate(d.corrected_date))} · Verified ${escapeHtml(fmtDate(d.date_correction_verified))}</div></div>`;
         })
         .join("")
-    : '<p class="muted">No published non-compliance rows. That can still mean a thin file — read the inspections above.</p>';
+    : '<p class="muted">No published non-compliance rows. That can still mean a thin file — read the inspections below.</p>';
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -177,7 +192,7 @@ export function renderFacilityPage(opts: {
           <div class="kicker">${escapeHtml(facility.operation_type || "")} · #${escapeHtml(facility.operation_number)} · ${escapeHtml(facility.city || "Texas")} TX${zip ? " " + zip : ""}</div>
           <h1>${escapeHtml(facility.operation_name || "Facility")}</h1>
           ${high}
-          <p class="muted">${escapeHtml(facility.location_address || "")}${zip ? " · " + zip : ""}</p>
+          <p class="muted">${escapeHtml(displayAddress(facility.location_address, zip))}</p>
         </div>
       </div></div>
       <a class="official-bar" href="${escapeHtml(hhsc)}" target="_blank" rel="noopener">Open the official HHSC file</a>
@@ -189,13 +204,13 @@ export function renderFacilityPage(opts: {
       </div>
       ${cap}
       <div class="facts">
-        <p>Last inspection ${escapeHtml(fmtDate(last?.activity_date || null))} · Capacity ${escapeHtml(facility.total_capacity || "—")} · Ages ${escapeHtml(facility.licensed_to_serve_ages || "—")}</p>
-        <p>Hours ${escapeHtml(facility.hours_of_operation || "—")} · ${escapeHtml(facility.days_of_operation || "")} · Adverse action: ${escapeHtml(facility.adverse_action || "—")} · Corrective action: ${escapeHtml(facility.corrective_action || "—")}</p>
+        <p>Last inspection ${escapeHtml(fmtDate(last?.activity_date || null))} · Capacity ${escapeHtml(facility.total_capacity || "—")} · Ages ${escapeHtml(commaList(facility.licensed_to_serve_ages))}</p>
+        <p>Hours ${escapeHtml(facility.hours_of_operation || "—")} · ${escapeHtml(commaList(facility.days_of_operation, ""))} · Adverse action: ${escapeHtml(facility.adverse_action || "—")} · Corrective action: ${escapeHtml(facility.corrective_action || "—")}</p>
       </div>
       ${notice}
       <div class="section"><h2>Email alerts</h2>${alertsHtml}</div>
-      <div class="section"><h2>Inspections</h2>${inspectHtml}</div>
       <div class="section"><h2>Findings</h2>${defHtml}</div>
+      <div class="section"><h2>Inspections</h2>${inspectHtml}</div>
     </div>
   </div>`;
   return layout({

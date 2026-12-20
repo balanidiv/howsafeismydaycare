@@ -80,7 +80,7 @@ Official parent search: https://childcare.hhs.texas.gov/Public/childcaresearch/
 }
 
 export function alertsComingSoon(): string {
-  return `<p class="muted">Email alerts coming soon.</p>`;
+  return `<p class="alerts-soon">Email alerts coming soon.</p>`;
 }
 
 export function subscribeForm(

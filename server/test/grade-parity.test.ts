@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { gradeFacility, gradeOf, parentRiskWord } from "../src/grade.js";
+import { gradeFacility, gradeOf, isScarDriver, parentRiskWord } from "../src/grade.js";
 
 const require = createRequire(import.meta.url);
 const g = require("../../grade.js");
@@ -74,6 +74,22 @@ test("adapter matches grade.js on clean, open High, closed, and corrected High f
     assert.equal(wrapped.driver, g.gradeDriver(direct, c.defs, c.acts), c.name + " driver");
     assert.equal(gradeOf(c.op, c.defs, c.acts).letter, direct.letter, c.name + " re-export");
   }
+});
+
+test("card driver uses singular violation for a count of one", () => {
+  const defs = [def({ id: "one", level: "High", corr: daysAgoFromNow(5), ver: daysAgoFromNow(4), at: "Y" })];
+  const acts = [act("one", 10, "INSPECTION", "N")];
+  const { driver } = viaAdapter(open, defs, acts);
+  assert.equal(driver, "1 severe violation in the last 24 months");
+  assert.equal(isScarDriver(driver), true);
+  const two = [
+    def({ id: "one", level: "High", corr: daysAgoFromNow(5), ver: daysAgoFromNow(4), at: "Y" }),
+    def({ id: "two", level: "High", corr: daysAgoFromNow(6), ver: daysAgoFromNow(5), at: "Y" }),
+  ];
+  const twoActs = [act("one", 10), act("two", 11)];
+  const piled = viaAdapter(open, two, twoActs);
+  assert.match(piled.driver, /^2 severe violations in the last 24 months$/);
+  assert.equal(piled.driver.includes("1 severe violations"), false);
 });
 
 test("parent risk words stay High→severe, Medium-High/Medium→moderate, Low→minor", () => {

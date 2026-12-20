@@ -9,7 +9,8 @@
   --grade-b: #3f5e4e;
   --grade-c: #c47b1a;
   --grade-d: #9a4a12;
-  --grade-f: #b42318;
+  --stamp: #b42318;
+  --grade-f: var(--stamp);
   --closed: #6b6b6b;
   --google-blue: #4285F4;
   --google-star: #F4B400;
@@ -454,13 +455,10 @@ a.official-bar:hover { color: var(--card); background: #000; }
 .finding.is-corrected,
 .finding.is-corrected .finding-head strong,
 .finding.is-corrected p,
-.finding.is-corrected .risk,
-.finding.is-corrected .risk.High,
-.finding.is-corrected .risk.mh {
+.finding.is-corrected .risk:not(.High) {
   color: var(--muted);
 }
-.finding.is-open-high .finding-head strong { color: var(--grade-f); }
-.finding.is-open-high .risk.High { color: var(--grade-f); }
+.finding.is-open-high .finding-head strong { color: var(--stamp); }
 
 .muted { color: var(--muted); }
 
@@ -478,14 +476,29 @@ a.official-bar:hover { color: var(--card); background: #000; }
   color: var(--muted);
 }
 .risk.High {
-  color: var(--muted);
-  font-size: 0.82rem;
-  letter-spacing: 0.12em;
+  color: #fff;
+  background: var(--stamp);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  line-height: 1.2;
 }
+.finding.is-corrected .risk.High,
 .finding.is-open-high .risk.High {
-  color: var(--grade-f);
+  color: #fff;
+  background: var(--stamp);
 }
 .risk.Medium.High, .risk.mh { color: var(--grade-d); }
+
+.alerts-soon {
+  background: #efece6;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  color: var(--ink);
+  font-size: 0.92rem;
+}
 
 .g-section { margin: 8px 0 28px; }
 .g-sheet {
@@ -587,7 +600,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 
 @media (max-width: 640px) {
   .search-pill { padding-left: 14px; }
-  .card { grid-template-columns: 68px 1fr; padding: 14px; }
+  .card {
+    grid-template-columns: 68px 1fr;
+    grid-template-areas:
+      "tile main"
+      "driver driver"
+      "learn learn";
+    padding: 14px;
+  }
   .card h2, .file-kicker { margin-right: 0; padding-right: 0; }
   .g-badge {
     position: static;
@@ -595,7 +615,13 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     max-width: none;
     margin-top: 8px;
   }
-  .learn { position: static; display: inline-block; margin-top: 10px; }
+  .learn {
+    grid-area: learn;
+    position: static;
+    display: inline-block;
+    margin-top: 2px;
+    justify-self: start;
+  }
   .card-main { padding-bottom: 0; }
   .title-row { grid-template-columns: 72px 1fr; }
   .mix-quiet { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
