@@ -59,6 +59,11 @@ export function layout(opts: {
       <span>Source: Texas HHSC</span>
       <a href="${HHSC_SEARCH}">Check current license status</a>
       <a href="/about">How we grade</a>
+      <nav aria-label="Help and policies">
+        <a href="/support">Support</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+      </nav>
     </div>
   </footer>
 </body>

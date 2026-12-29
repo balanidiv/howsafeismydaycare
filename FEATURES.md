@@ -22,10 +22,11 @@
 - Follow one daycare free. SafeDaycares Plus adds four for $10 per month. Manage billing and cancel through Stripe. When access ends, the first daycare remains active and additional follows pause. Removing the first promotes the next.
 - Follow and remove providers, search inside the dashboard, view recent violations and unsubscribe from all email alerts. Unsubscribing does not cancel paid billing.
 - The worker checks for published changes every 15 minutes with a daily full refresh. Email covers newly recorded violations after following. The first import is silent. Publication delays, retries and email quotas can affect timing.
+- Support, privacy and terms pages explain Google sign-in, monthly renewal, cancellation, refunds and how to request help.
 - The demo simulates sign-in, billing and email with 16 fictional providers. Simulate a finding to see a recalculated grade and the shared email template. Canceling in the demo shows the end-of-term result immediately.
 
 ## Server operations
 
 - PostgreSQL stores the three Texas feeds. Imports check counts and IDs, guard against sudden drops, track changes and publish in a transaction. The worker checks identity and subscriptions before sending and uses retry keys.
-- Health and freshness checks, sitemaps, structured data and read-only MCP tools support lookup, facility details and recent violations.
+- Health, statewide freshness and scheduled email checks, sitemaps, structured data and read-only MCP tools support lookup, facility details and recent violations.
 - Live Google credentials, billing, email delivery and worker scheduling require provider configuration and end-to-end verification. Text alerts, other states, PDF extraction and GPS radius search are outside this release.

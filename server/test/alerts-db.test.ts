@@ -1002,3 +1002,117 @@ dbTest("renumbered Texas snapshots preserve links and only new findings trigger 
   const alerts = await db().query("SELECT source_key FROM diff_events WHERE alertable AND event_type='new_violation'");
   assert.deepEqual(alerts.rows,[{source_key:"v3-second"}]);
 });
+
+dbTest("alert monitoring distinguishes failed, queued, disabled and stale checks from completed polls", async () => {
+  const { recordCheck } = await import("../src/alertHealth.js");
+  const env = { ...alertEnv, ENABLE_SMS: "false" };
+  const client = await db().connect();
+  const app = createApp(env, {
+    db: db(),
+    auth: { middleware: (_req, _res, next) => next(), identity: async () => null, logout: async () => {} },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/ready/alerts";
+  const check = async (expected: number) => {
+    const response = await fetch(url);
+    assert.equal(response.status, expected);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    return (await response.json()).checks;
+  };
+  try {
+    await client.query("DELETE FROM alert_health");
+    await client.query(`INSERT INTO refresh_runs
+      (status,finished_at,full_snapshot,facilities_seen,inspections_seen,violations_seen)
+      VALUES ('ok',now(),true,1,1,1)`);
+    assert.equal((await check(503)).worker, false);
+    const success = { runId: 0, facilities: 0, inspections: 0, violations: 0, events: 0,
+      skipped: true, reason: "unchanged", alerts: { failed: 0, queued: 0, sent: 0 } };
+    await recordCheck(client, success, { ...env, CLERK_SECRET_KEY: "" });
+    assert.equal((await check(503)).worker, false);
+    await recordCheck(client, null, env);
+    assert.equal((await check(503)).imports, false);
+    for (const alerts of [{ failed: 1, queued: 0 }, { failed: 0, queued: 1 }, { skipped: true }]) {
+      await recordCheck(client, { ...success, alerts }, env);
+      assert.equal((await check(503)).delivery, false);
+    }
+    await recordCheck(client, success, env);
+    await check(200);
+    await client.query("UPDATE alert_health SET checked_at=now()-interval '46 minutes'");
+    assert.equal((await check(503)).worker, false);
+  } finally {
+    client.release();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+dbTest("email-only Plus follows signed Stripe state, retries verification and unsubscribes without canceling", async () => {
+  const Stripe = (await import("stripe")).default;
+  const { stripeBilling } = await import("../src/billing.js");
+  const { mock } = await import("node:test");
+  const env = { ...alertEnv, ENABLE_SMS: "false" };
+  const identity = { userId: "user_paid", email: "test@example.org" };
+  await resetAlertData();
+  const account = (await accountFor(db(), identity))!;
+  await db().query("UPDATE subscribers SET stripe_customer_id='cus_plus' WHERE id=$1", [account.id]);
+  const stripe = new Stripe("sk_test_dummy");
+  const price = { id: env.STRIPE_PRICE_ID, currency: "usd", unit_amount: 1000, billing_scheme: "per_unit",
+    recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } };
+  const item = { price, quantity: 1, current_period_end: Math.floor(Date.now() / 1000) + 3600 };
+  const subscription = { status: "incomplete", items: { data: [item] } };
+  mock.method(stripe.subscriptions, "list", async () => ({ data: [subscription] }));
+  const app = createApp(env, {
+    db: db(), billing: stripeBilling(env, stripe),
+    auth: { middleware: (_req, _res, next) => next(), identity: async () => identity, logout: async () => {} },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise(resolve => server.once("listening", resolve));
+  const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const webhook = async (type: string) => {
+    const payload = JSON.stringify({ type, data: { object: { customer: "cus_plus" } } });
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: env.STRIPE_WEBHOOK_SECRET });
+    const result = await fetch(base + "/hooks/stripe", { method: "POST", body: payload,
+      headers: { "content-type": "application/json", "stripe-signature": signature } });
+    assert.equal(result.status, 200);
+  };
+  const add = (number: string) => transaction(db(), c => follow(c, account.id, number));
+  const home = async () => (await fetch(base + "/alerts?notice=returned")).text();
+  try {
+    assert.equal(await add("810001"), "added");
+    await webhook("checkout.session.completed");
+    assert.match(await home(), /1 of 1 spot/);
+    subscription.status = "active";
+    await webhook("invoice.paid");
+    assert.equal(await add("810002"), "added");
+    item.current_period_end += 3600;
+    await webhook("invoice.paid");
+    const { rows } = await db().query("SELECT extract(epoch from paid_until)::bigint AS expiry FROM subscribers WHERE id=$1", [account.id]);
+    assert.equal(Number(rows[0].expiry), item.current_period_end);
+    subscription.status = "past_due";
+    await webhook("invoice.payment_failed");
+    await webhook("invoice.paid"); // A late event cannot restore expired access.
+    assert.match(await home(), /Paused/);
+    subscription.status = "active";
+    await webhook("customer.subscription.updated");
+    await event("810002", "paid-test");
+    const sent: string[] = [];
+    const deliver = (verified: boolean) => sendAlertDigest({
+      env, db: db(), verify: async () => verified,
+      sendEmail: async msg => { sent.push(msg.headers!["List-Unsubscribe"].slice(1, -1)); },
+    });
+    assert.equal((await deliver(false)).failed, 1);
+    assert.equal((await deliver(true)).sent, 1);
+    assert.equal((await deliver(true)).sent, 0);
+    assert.equal(sent.length, 1);
+    const url = base + "/unsubscribe" + new URL(sent[0]).search;
+    await fetch(url);
+    assert.match(await home(), /2 of 5 spots/);
+    await fetch(url, { method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }) });
+    assert.doesNotMatch(await home(), /Daycares you follow/);
+    assert.match(await home(), /Manage billing or cancel Plus/);
+    await event("810002", "after-unsubscribe");
+    assert.equal((await deliver(true)).sent, 0);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

@@ -133,3 +133,14 @@ footer .site-footer {
     transition: color 120ms ease-out, background-color 120ms ease-out;
   }
 }
+
+.policy { max-width: 680px; }
+.policy section {
+  border-top: 1px solid var(--hair);
+  padding-top: 20px;
+  margin-top: 24px;
+}
+.policy h2 { font-size: 1.25rem; margin: 0 0 8px; }
+.policy section p { margin: 0; line-height: 1.65; }
+.policy a, .alert-hub p a { text-underline-offset: 3px; }
+.site-footer nav { display: flex; gap: 0 20px; flex-wrap: wrap; }

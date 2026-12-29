@@ -281,3 +281,30 @@ test("readiness distinguishes a healthy process from a current Texas snapshot", 
     await closeServer(server);
   }
 });
+
+test("support and policy pages are available before sign-in and explain separate cancellation", async () => {
+  const server = await listen(createApp({ PUBLIC_BASE_URL: "https://safedaycares.com" }));
+  try {
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    for (const path of ["/support", "/privacy", "/terms"]) {
+      const response = await fetch(base + path);
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      assert.match(html, /mailto:support@blankpapers.co/);
+      assert.match(html, /href="\/privacy"/);
+      assert.match(html, /href="\/terms"/);
+      assert.match(html, /href="\/support"/);
+      if (path !== "/privacy") {
+        assert.match(html, /case by case/);
+        assert.match(html, /confirm cancellation in Stripe/);
+      }
+    }
+    const alias = await fetch(base + "/alerts?q=112236", {
+      headers: { "x-forwarded-host": "www.safedaycares.com" }, redirect: "manual",
+    });
+    assert.equal(alias.status, 308);
+    assert.equal(alias.headers.get("location"), "https://safedaycares.com/alerts?q=112236");
+  } finally {
+    await closeServer(server);
+  }
+});

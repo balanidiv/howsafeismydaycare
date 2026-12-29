@@ -16,8 +16,10 @@ export function isPlusPrice(price: Stripe.Price, expected: string): boolean {
   );
 }
 
-export function stripeBilling(env: NodeJS.ProcessEnv) {
-  const stripe = new Stripe(env.STRIPE_SECRET_KEY!, { timeout: 10000, maxNetworkRetries: 1 });
+export function stripeBilling(
+  env: NodeJS.ProcessEnv,
+  stripe = new Stripe(env.STRIPE_SECRET_KEY!, { timeout: 10000, maxNetworkRetries: 1 }),
+) {
   const priceId = env.STRIPE_PRICE_ID!;
   const base = publicBaseUrl(env) + "/alerts";
   return {
@@ -76,6 +78,8 @@ export function stripeBilling(env: NodeJS.ProcessEnv) {
         {
           customer,
           mode: "subscription",
+          // Managed Payments rejects explicit payment methods on accounts where it defaults on.
+          managed_payments: { enabled: false },
           allowed_payment_method_types: ["card"],
           currency: "usd",
           line_items: [{ price: priceId, quantity: 1 }],
@@ -88,7 +92,12 @@ export function stripeBilling(env: NodeJS.ProcessEnv) {
       return { id: session.id, url: session.url };
     },
     async portal(customer: string) {
-      return (await stripe.billingPortal.sessions.create({ customer, return_url: base })).url;
+      const session = await stripe.billingPortal.sessions.create({
+        customer,
+        return_url: base,
+        configuration: env.STRIPE_PORTAL_CONFIGURATION_ID || undefined,
+      });
+      return session.url;
     },
   };
 }

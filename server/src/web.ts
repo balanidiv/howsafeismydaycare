@@ -1,3 +1,5 @@
+import { alertHealth } from "./alertHealth.js";
+import { policyPaths, renderPolicy } from "./policies.js";
 import { directoryPins } from "./mapData.js";
 import { fileURLToPath } from "node:url";
 import {
@@ -56,6 +58,18 @@ export function createApp(
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
   const db = () => deps.db || getPool(env);
+  // Keep account cookies and form origins on the configured host for both domain aliases.
+  if (env.PUBLIC_BASE_URL) {
+    const origin = new URL(env.PUBLIC_BASE_URL);
+    const alias = origin.hostname.startsWith("www.") ? origin.hostname.slice(4) : "www." + origin.hostname;
+    app.use((req, res, next) => {
+      if (req.method === "GET" && req.hostname === alias && req.originalUrl.startsWith("/")) {
+        res.redirect(308, origin.origin + req.originalUrl);
+        return;
+      }
+      next();
+    });
+  }
   registerHooks(app, { env, db, deps });
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false }));
@@ -73,6 +87,11 @@ export function createApp(
       }
     })
   );
+
+  app.get("/ready/alerts", asyncHandler(async (_req, res) => {
+    const status = await alertHealth(db(), env);
+    res.status(status.ready ? 200 : 503).set("Cache-Control", "no-store").json(status);
+  }));
 
   // Keep /health for container boot. /ready measures actual statewide data freshness.
   app.get("/ready", asyncHandler(async (_req, res) => {
@@ -135,6 +154,10 @@ export function createApp(
     }
     res.set("Cache-Control", "public, max-age=300").type("json").send(cached.json);
   }));
+
+  for (const path of policyPaths) {
+    app.get(path, (_req, res) => res.type("html").send(renderPolicy(path, env)));
+  }
 
   app.get("/about", (_req, res) => {
     res.type("html").send(renderAbout(env));

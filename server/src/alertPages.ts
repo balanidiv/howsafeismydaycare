@@ -59,6 +59,7 @@ export function signInPage(env: NodeJS.ProcessEnv, q: string) {
         <h2>Follow one daycare free</h2>
         <p>${q ? "After signing in, select Follow next to your daycare." : "Sign in and choose a Texas daycare."} No credit card needed.</p>
         <a class="clerk-login" href="${esc(portal.toString())}">Continue with Google</a>
+        <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. See how we use your data in our <a href="/privacy">privacy policy</a>.</p>
       </section>
       ${billingConfigured(env) ? '<section class="alert-panel"><h2>SafeDaycares Plus</h2><p>Add four more daycares for five total. The $10/month subscription renews until you cancel.</p></section>' : ""}
       <p class="alert-note">We check Texas records for new violations every 15 minutes and update the full directory daily.</p>
@@ -199,11 +200,11 @@ export function dashboard(opts: {
     <h2>SafeDaycares Plus</h2>
     ${
       canUpgrade
-        ? `<p>Add four more daycares for $10/month. Renews each month until you cancel.</p>${form("upgrade", "Upgrade with Stripe", "", true)}`
+        ? `<p>Add four more daycares for $10/month. Renews monthly until you cancel in Stripe. <a href="/terms">Cancellation and refund terms</a></p>${form("upgrade", "Upgrade with Stripe", "", true)}`
         : "<p>Follow up to five daycares for $10/month.</p>"
     }
     ${account.customer ? form("billing", account.paid ? "Manage billing or cancel Plus" : "Manage billing", "", true) : ""}
-    ${account.paid ? "<small>Removing daycares won’t cancel your subscription.</small>" : ""}
+    ${account.paid ? '<small>Removing daycares or stopping emails won’t cancel your subscription. <a href="/support">Billing help</a></small>' : ""}
   </section>`
     : "";
   const history = updates.length

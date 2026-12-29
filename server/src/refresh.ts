@@ -1,3 +1,4 @@
+import { recordCheck } from "./alertHealth.js";
 import { reconcileRecords } from "./reconcileRecords.js";
 import { closePool, getPool, withClient } from "./db.js";
 import { migrate } from "./migrate.js";
@@ -138,7 +139,7 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
           )
         ) {
           const alerts = opts.sendAlerts === false ? undefined : await sendAlertDigest({});
-          return {
+          const result = {
             runId: 0,
             facilities: 0,
             inspections: 0,
@@ -148,9 +149,18 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
             reason: "unchanged",
             alerts,
           };
+          await recordCheck(lockClient, result);
+          return result;
         }
       }
-      return await runRefresh(opts, pool, delayMs, appToken, revision);
+      const result = await runRefresh(opts, pool, delayMs, appToken, revision);
+      if (opts.scheduled) await recordCheck(lockClient, result);
+      return result;
+    } catch (err) {
+      if (opts.scheduled) {
+        await recordCheck(lockClient, null).catch(() => console.error("Could not record failed check"));
+      }
+      throw err;
     } finally {
       try {
         await lockClient.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);

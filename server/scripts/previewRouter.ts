@@ -1,3 +1,4 @@
+import { policyPaths, renderPolicy } from "../src/policies.js";
 import { dashboard, signInPage, type Update } from "../src/alertPages.js";
 import { FREE, PLUS } from "../src/config.js";
 import { escapeHtml as esc, layout } from "../src/html.js";
@@ -115,6 +116,7 @@ export function previewRouter(
         }),
       );
     }
+    if (policyPaths.includes(req.path)) return send(renderPolicy(req.path, env));
     if (req.path === "/about") return send(renderAbout(env));
     if (req.path.startsWith("/tx/")) {
       const entry = find(req.path.slice(4));
