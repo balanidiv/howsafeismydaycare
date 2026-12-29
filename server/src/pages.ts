@@ -1,3 +1,4 @@
+import googleProfile from "../../google-profile.js";
 import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
 import { accountsConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
@@ -199,6 +200,7 @@ export function renderFacilityPage(opts: {
   const tileCls = removed ? "g-closed" : grade.cls;
   const zip = zipOf(facility);
   const hhsc = hhscRecordUrl(facility.operation_id);
+  const google = googleProfile(facility);
   const last = lastInspection(inspections);
   const flag = (value: string | null) => {
     if (/^y(es)?$/i.test(value || "")) return "Yes";
@@ -342,6 +344,7 @@ export function renderFacilityPage(opts: {
         </p>
         <div class="record-meta">
           <a class="official-bar" href="${escapeHtml(hhsc)}" target="_blank" rel="noopener">Open the official HHSC file</a>
+          ${google ? `<a class="google-profile" href="${escapeHtml(google.href)}" target="_blank" rel="noopener noreferrer">${google.label}</a>` : ""}
           ${!removed && facility.last_seen ? `<span>Record checked ${escapeHtml(fmtDate(facility.last_seen))}</span>` : ""}
         </div>
       </header>

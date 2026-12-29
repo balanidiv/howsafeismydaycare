@@ -29,7 +29,7 @@
 :is(.provider-record, .grade-guide) a:not(.clerk-login):hover,
 .provider-record summary:hover { color: var(--ink); text-decoration-thickness: 2px; }
 :is(.provider-record, .grade-guide) :is(a, summary) { scroll-margin-top: 5rem; }
-.provider-record a.official-bar, .record-score > a {
+.provider-record a.official-bar, .provider-record .google-profile, .record-score > a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

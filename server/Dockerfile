@@ -3,7 +3,7 @@ WORKDIR /app
 COPY server/package.json server/package-lock.json ./server/
 RUN cd server && npm ci
 COPY server ./server
-COPY grade.js ./grade.js
+COPY grade.js google-profile.js google-profile.d.ts ./
 COPY styles.css ./styles.css
 WORKDIR /app/server
 RUN npm run build
@@ -15,7 +15,7 @@ COPY server/package.json server/package-lock.json ./server/
 RUN cd server && npm ci --omit=dev
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/server/migrations ./server/migrations
-COPY grade.js ./grade.js
+COPY grade.js google-profile.js google-profile.d.ts ./
 COPY styles.css ./styles.css
 WORKDIR /app/server
 EXPOSE 3000

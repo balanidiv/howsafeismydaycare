@@ -121,10 +121,23 @@ export function previewRouter(
       if (entry)
         return send(
           renderFacilityPage({ env, q, page, ...entry }).replace(
+            /<a class="google-profile"[^>]+>[^<]+<\/a>/,
+            `<a class="google-profile" href="/demo/profile/${entry.facility.operation_number}">Google profile demo</a>`,
+          ).replace(
             /<a class="official-bar"[^>]+>[^<]+<\/a>/,
             "<span>Fictional record</span>",
           ),
         );
+    }
+    if (req.path.startsWith("/demo/profile/")) {
+      const item = find(req.path.slice("/demo/profile/".length));
+      if (item) {
+        const r = item.facility;
+        return pageView("Google profile demo",
+          `<h2>${esc(r.operation_name)}</h2><p>${esc(r.location_address)}</p>
+          <p>This daycare is fictional. On a real record, this link opens Google Maps with the name and address.</p>
+          <a href="/tx/${esc(r.operation_number)}">Back to daycare</a>`);
+      }
     }
     if (req.path === "/demo") {
       return pageView(

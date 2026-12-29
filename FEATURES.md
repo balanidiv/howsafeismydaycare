@@ -4,6 +4,7 @@
 
 - Browse Texas providers without signing in. Search by daycare name, city, ZIP, operation number or ID. Return to the same search and page. Austin is the default.
 - View licensed centers, licensed and registered homes and listed family homes. See operating status, temporary closures, location, capacity, ages, schedule, corrective and adverse actions and the link to Texas HHSC. Archived records retain the last known information.
+- Open Google Maps from a record by daycare name and street address. The older static site also uses a matching Google Place ID when its existing lookup confirms the name and full address. The demo uses a fictional profile.
 - Read inspection, assessment and investigation history, risk levels, standards and findings. Correction at inspection, correction dates and state verification are separate. Missing evidence, severe findings and inconsistent dates are flagged.
 - Browse on mobile or desktop with keyboard navigation, focus indicators, translucent controls, motion preferences and a solid background fallback.
 

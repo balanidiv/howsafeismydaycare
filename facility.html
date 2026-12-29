@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;650;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <script src="google-profile.js"></script>
   <script src="google-place.js"></script>
   <script src="grade.js"></script>
 </head>
@@ -211,6 +212,12 @@
         finish(googleShell("<p class=\"g-empty\">No Google listing.</p>", "empty"));
         return;
       }
+      var profile = window.daycareGoogleProfile && window.daycareGoogleProfile(op, listing);
+      var profileLink = document.getElementById("google-profile");
+      if (profile && profileLink) {
+        profileLink.href = profile.href;
+        profileLink.textContent = profile.label;
+      }
       var reviews = (listing.reviews || []).filter(function (rev) {
         return String((rev && rev.text) || "").trim();
       });
@@ -227,7 +234,7 @@
           '</span></div><div class="muted">' + escapeHtml(listing.name) +
           (listing.address ? " · " + escapeHtml(listing.address) : "") +
           "</div>" +
-          (listing.maps ? '<p><a class="source-link" href="' + listing.maps + '" target="_blank" rel="noopener">See all on Google</a></p>' : "") +
+          (profile ? '<p><a class="source-link" href="' + escapeHtml(profile.href) + '" target="_blank" rel="noopener noreferrer">' + profile.label + '</a></p>' : "") +
           (quotes || "<p class=\"muted\">Google returned a listing but no review text.</p>") +
           "<p class=\"muted\">Live from Google for this page load. Not stored. Not part of the letter.</p>",
           "live"
@@ -290,6 +297,7 @@
         " · Verified " + escapeHtml(fmtDate(d.date_correction_verified)) + "</div></div>";
     }).join("") : '<p class="muted">No published non-compliance rows. That can still mean a thin file — read the inspections above.</p>';
 
+    var google = window.daycareGoogleProfile && window.daycareGoogleProfile(op);
     var num = op.operation_number || op.operation_id;
     var high = g.uncorrectedHigh ? '<div class="high-word">SEVERE</div>' : "";
     app.innerHTML =
@@ -302,6 +310,7 @@
       '<p class="muted">' + escapeHtml(op.location_address || "") + (zip ? " · " + zip : "") + "</p>" +
       "</div></div></div>" +
       '<a class="official-bar" href="' + hhsc + '" target="_blank" rel="noopener">Open the official HHSC file</a>' +
+      (google ? '<a id="google-profile" href="' + escapeHtml(google.href) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;min-height:44px;color:var(--grade-a);font-weight:600;text-underline-offset:3px">' + google.label + '</a>' : "") +
       mixHTML(g) +
       '<div class="g-section" id="google-reviews"></div>' +
       '<div class="facts"><p>' +
