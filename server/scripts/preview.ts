@@ -1,3 +1,5 @@
+import { previewPins } from "./mapFixtures.js";
+import { resolve } from "node:path";
 // Run from server with ./node_modules/.bin/tsx scripts/preview.ts [port].
 // Local-only fixture state. No data, authentication, delivery or billing clients.
 import { randomUUID } from "node:crypto";
@@ -24,6 +26,8 @@ app.use((req, res, next) => {
   });
   next();
 });
+app.get("/directory-map.js", (_req, res) => res.sendFile(resolve("dist/directory-map.js")));
+app.get("/map.json", (_req, res) => res.json(previewPins(fresh().rows)));
 app.get("/styles.css", (_req, res) => {
   res.type("css").send(applicationStyles());
 });

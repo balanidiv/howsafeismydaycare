@@ -33,6 +33,7 @@ export function applicationStyles(): string {
     path.join(here, "records.css"),
     path.join(here, "directory.css"),
     path.join(here, "glass.css"),
+    path.join(here, "map.css"),
   ].map((file) => fs.readFileSync(file, "utf8")).join("\n");
 }
 

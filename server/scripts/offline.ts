@@ -1,3 +1,5 @@
+import { mountMap } from "../map/client.js";
+import { previewPins } from "./mapFixtures.js";
 import { fresh, previewRouter } from "./previewRouter.js";
 
 // File URLs cannot host Express. Reuse the same routes and fixture state in this tab.
@@ -11,6 +13,7 @@ function navigate(next: string) {
   else location.hash = next;
 }
 
+let unmountMap: (() => void) | undefined;
 function render(form?: HTMLFormElement) {
   const url = new URL(form?.getAttribute("action") || path(), base);
   const values = url.searchParams;
@@ -36,7 +39,9 @@ function render(form?: HTMLFormElement) {
   for (const a of page.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')) {
     a.setAttribute("href", "#" + a.getAttribute("href"));
   }
+  unmountMap?.();
   document.body.replaceChildren(...page.body.childNodes);
+  if (document.querySelector(".coverage")) unmountMap = mountMap(previewPins(state.rows), "#");
   document.querySelector<HTMLElement>("#content")?.focus({ preventScroll: true });
   const target = url.hash ? document.getElementById(url.hash.slice(1)) : null;
   if (target) target.scrollIntoView();

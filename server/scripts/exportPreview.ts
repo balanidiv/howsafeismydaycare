@@ -1,3 +1,4 @@
+import { license } from "../map/credits.mjs";
 import { build } from "esbuild";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -7,6 +8,7 @@ const out = resolve("../HowSafe-local");
 await mkdir(out, { recursive: true });
 const result = await build({
   entryPoints: ["scripts/offline.ts"],
+  banner: { js: license },
   target: "es2020",
   platform: "browser",
   bundle: true,

@@ -1,3 +1,5 @@
+import { directoryPins } from "./mapData.js";
+import { fileURLToPath } from "node:url";
 import {
   registerAlerts,
   registerHooks,
@@ -122,6 +124,17 @@ export function createApp(
       res.type("application/xml").send(built.chunks[n]);
     })
   );
+
+  app.get("/directory-map.js", (_req, res) => {
+    res.sendFile(fileURLToPath(new URL("../dist/directory-map.js", import.meta.url)));
+  });
+  let cached: { until: number; json: string } | undefined;
+  app.get("/map.json", asyncHandler(async (_req, res) => {
+    if (!cached || cached.until <= Date.now()) {
+      cached = { until: Date.now() + 300_000, json: JSON.stringify(await directoryPins(db())) };
+    }
+    res.set("Cache-Control", "public, max-age=300").type("json").send(cached.json);
+  }));
 
   app.get("/about", (_req, res) => {
     res.type("html").send(renderAbout(env));

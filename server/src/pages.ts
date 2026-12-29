@@ -88,6 +88,7 @@ export function renderHome(opts: {
   env?: NodeJS.ProcessEnv;
 }): string {
   const { q, page = 1, offset = 0, hasNext = false } = opts;
+  const home = !q && page === 1;
   const count = opts.rows.length;
   const range = count === 1 ? `Result ${offset + 1}` : `Showing ${offset + 1}–${offset + count}`;
   const status = hasNext || page > 1 ? range : `${count} ${count === 1 ? "match" : "matches"}`;
@@ -142,8 +143,23 @@ export function renderHome(opts: {
   const body = `
   <main class="wrap directory">
     <section class="search-block">
-      ${schoolhouse}
-      <h1>Find a Texas daycare</h1>
+      ${home ? "" : schoolhouse}
+      <h1>${home ? "Find a daycare" : "Find a Texas daycare"}</h1>
+      ${home ? `<section class="coverage" aria-label="U.S. daycare map" hidden>
+        <div class="map-bar">
+          <strong>Available in Texas</strong>
+          <button type="button" class="map-jump">Explore Texas →</button>
+        </div>
+        <div class="map-view" tabindex="0" role="group" aria-label="Daycare map. Use plus and minus to zoom, arrows to pan and Escape to reset."></div>
+        <div class="map-tools">
+          <button type="button" aria-label="Zoom in">+</button>
+          <button type="button" aria-label="Zoom out">−</button>
+          <button type="button" aria-label="Show United States">↺</button>
+        </div>
+        <div class="map-panel" hidden></div>
+        <div class="map-caption" role="status">Use the search below to find a Texas daycare.</div>
+      </section><script defer src="/directory-map.js"></script>` : ""}
+
       <form class="search" role="search" method="get" action="/">
         <label for="q">Daycare name, city or ZIP code</label>
         <div class="search-pill">
