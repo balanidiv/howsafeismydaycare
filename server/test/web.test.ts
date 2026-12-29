@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { Server } from "node:http";
@@ -20,6 +21,48 @@ async function closeServer(server: Server): Promise<void> {
     server.close((err) => (err ? reject(err) : resolve()));
   });
 }
+
+function rawRequest(
+  server: Server,
+  opts: {
+    method?: string;
+    path: string;
+    host: string;
+    headers?: Record<string, string>;
+    body?: string;
+  }
+): Promise<{ status: number; location?: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    const { port } = server.address() as AddressInfo;
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: opts.path,
+        method: opts.method || "GET",
+        headers: { host: opts.host, ...(opts.headers || {}) },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode || 0,
+            location: res.headers.location,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+      }
+    );
+    req.on("error", reject);
+    if (opts.body) req.write(opts.body);
+    req.end();
+  });
+}
+
+const okDb = {
+  query: async () => ({ rows: [{ n: 1 }], rowCount: 1 }),
+};
 
 test("cron default is 11:00 UTC", () => {
   assert.equal(CRON_SCHEDULE, "0 11 * * *");
@@ -238,6 +281,77 @@ test("a throwing query returns generic 500 and the process stays up", async () =
     const second = await fetch(`${base}/tx/112236`);
     assert.equal(second.status, 500);
     assert.equal(server.listening, true);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+const CANON_ENV = { PUBLIC_BASE_URL: "https://safedaycares.com" };
+const OLD_HOST = "howsafeismydaycare-production.up.railway.app";
+
+test("canonical host pass-through, www and railway.app redirect, health and mcp stay put", async () => {
+  const app = createApp(CANON_ENV, { db: okDb as never });
+  const server = await listen(app);
+  try {
+    const apex = await rawRequest(server, { path: "/about", host: "safedaycares.com" });
+    assert.equal(apex.status, 200);
+    assert.equal(apex.location, undefined);
+    assert.match(apex.body, /Public records/);
+
+    const www = await rawRequest(server, {
+      path: "/tx/112236?notice=hi",
+      host: "www.safedaycares.com",
+    });
+    assert.equal(www.status, 301);
+    assert.equal(www.location, "https://safedaycares.com/tx/112236?notice=hi");
+
+    const railway = await rawRequest(server, {
+      path: "/tx/112236?notice=hi",
+      host: OLD_HOST,
+    });
+    assert.equal(railway.status, 301);
+    assert.equal(railway.location, "https://safedaycares.com/tx/112236?notice=hi");
+
+    const post = await rawRequest(server, {
+      method: "POST",
+      path: "/tx/112236/subscribe",
+      host: OLD_HOST,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "email=a@b.c",
+    });
+    assert.equal(post.status, 308);
+    assert.equal(post.location, "https://safedaycares.com/tx/112236/subscribe");
+
+    const health = await rawRequest(server, { path: "/health", host: OLD_HOST });
+    assert.equal(health.status, 200);
+    assert.equal(health.location, undefined);
+    assert.match(health.body, /"ok":true/);
+
+    const mcp = await rawRequest(server, {
+      method: "POST",
+      path: "/mcp",
+      host: OLD_HOST,
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    assert.ok(mcp.status < 300, `mcp status ${mcp.status}`);
+    assert.equal(mcp.location, undefined);
+    assert.equal(mcp.body.includes("jsonrpc") || mcp.body.includes("event:"), true);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("host redirect is a no-op when PUBLIC_BASE_URL is unset", async () => {
+  const app = createApp({}, { db: okDb as never });
+  const server = await listen(app);
+  try {
+    const res = await rawRequest(server, { path: "/about", host: OLD_HOST });
+    assert.equal(res.status, 200);
+    assert.equal(res.location, undefined);
   } finally {
     await closeServer(server);
   }

@@ -78,7 +78,7 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Railway Postgres plugin URL |
-| `PUBLIC_BASE_URL` | yes in prod | Canonical origin, no trailing slash. Used for sitemap, emails, JSON-LD, confirm/unsubscribe links |
+| `PUBLIC_BASE_URL` | yes in prod | Canonical origin, no trailing slash (e.g. `https://safedaycares.com`). Used for sitemap, emails, JSON-LD, canonical links, confirm/unsubscribe links. When set, non-canonical Hosts 301/308 to this origin (except `/health` and `/mcp`, which stay on the requested host). |
 | `SODA_APP_TOKEN` | no | Socrata app token; polite `$limit`/`$offset` still applies |
 | `RESEND_API_KEY` | no | If unset (or `ALERTS_FROM` unset), alerts stay dark |
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |

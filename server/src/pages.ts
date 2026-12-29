@@ -112,6 +112,7 @@ export function renderHome(opts: {
     title: "How Safe Is My Daycare?",
     body,
     env: opts.env,
+    canonicalPath: "/",
   });
 }
 
@@ -218,6 +219,7 @@ export function renderFacilityPage(opts: {
     jsonLd,
     body,
     env: opts.env,
+    canonicalPath: `/tx/${encodeURIComponent(facility.operation_number)}`,
   });
 }
 
@@ -238,7 +240,7 @@ export function renderAbout(): string {
       <p>No ads. No tracking scripts. MCP tools at <code>/mcp</code> are read-only.</p>
     </article>
   </div>`;
-  return layout({ title: "How this works · How Safe Is My Daycare?", body });
+  return layout({ title: "How this works · How Safe Is My Daycare?", body, canonicalPath: "/about" });
 }
 
 export function renderSimple(title: string, message: string): string {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import express from "express";
 import type pg from "pg";
+import { canonicalRedirect } from "./canonical.js";
 import {
   alertsConfigured,
   assertAlertSecrets,
@@ -41,6 +42,7 @@ export function createApp(
   app.disable("x-powered-by");
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false }));
+  app.use(canonicalRedirect(env));
 
   const db = () => deps.db || getPool(env);
   const limiter = createRateLimiter({ windowMs: MCP_RATE_WINDOW_MS, max: MCP_RATE_MAX });

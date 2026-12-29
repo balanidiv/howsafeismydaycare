@@ -110,6 +110,7 @@ test("facility page lists Findings above Inspections with a SEVERE stamp pill", 
   assert.ok(findingsAt >= 0 && inspectionsAt > findingsAt);
   assert.match(html, /class="risk High">SEVERE</);
   assert.equal(html.includes("read the inspections above"), false);
+  assert.match(html, /rel="canonical" href="http:\/\/localhost:3000\/tx\/112236"/);
 });
 
 test("facility page drops a trailing ZIP already in the address and spaces comma lists", () => {

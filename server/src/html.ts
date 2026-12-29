@@ -12,11 +12,14 @@ export function layout(opts: {
   jsonLd?: unknown;
   body: string;
   env?: NodeJS.ProcessEnv;
+  canonicalPath?: string;
 }): string {
   const desc = opts.description || "Texas HHSC daycare licenses, inspections, and findings in parent words.";
   const jsonLd = opts.jsonLd
     ? `<script type="application/ld+json">${JSON.stringify(opts.jsonLd).replace(/</g, "\\u003c")}</script>`
     : "";
+  const path = opts.canonicalPath || "/";
+  const canonical = `${publicBaseUrl(opts.env)}${path.startsWith("/") ? path : `/${path}`}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -24,6 +27,7 @@ export function layout(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(opts.title)}</title>
   <meta name="description" content="${escapeHtml(desc)}" />
+  <link rel="canonical" href="${escapeHtml(canonical)}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;650;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
