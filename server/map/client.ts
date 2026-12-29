@@ -1,5 +1,6 @@
 import { geoAlbersUsa } from "d3-geo";
 import { select } from "d3-selection";
+import "d3-transition";
 import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 import shapes from "./shapes.json";
 import type { MapPin } from "../src/mapData.js";
@@ -103,16 +104,69 @@ export function mountMap(pins: MapPin[], prefix = "") {
   const counties = view.querySelector<SVGPathElement>(".counties")!;
   const markers = view.querySelector<HTMLElement>(".markers")!;
   const selection = select(view);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let transform = zoomIdentity;
+  let frame = 0;
+  let wheelTarget = zoomIdentity;
+  let lastFrame = 0;
+  let layoutAt: ZoomTransform | undefined;
+  let settled = true;
+  let countryView: boolean | undefined;
   const behavior = zoom<HTMLElement, unknown>()
     .filter(
       (e) =>
-        !e.target.closest("button") &&
         !e.button &&
-        (e.type !== "wheel" || e.ctrlKey || document.activeElement === view),
+        (e.type === "wheel" ||
+          e.type === "touchstart" ||
+          !e.target.closest("button")),
     )
-    .duration(0)
-    .on("zoom", (e) => draw(e.transform));
-  let transform = zoomIdentity;
+    .duration(reduced.matches ? 0 : 340)
+    .on("zoom", (e) => {
+      if (!panel.hidden) close();
+      settled = false;
+      if (e.sourceEvent?.type === "wheel" && !reduced.matches) {
+        wheelTarget = e.transform;
+        if (!frame) {
+          lastFrame = performance.now();
+          frame = requestAnimationFrame(easeWheel);
+        }
+      } else {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        draw(e.transform, false, e.sourceEvent?.touches);
+      }
+    })
+    .on("end", () => {
+      // A simple tap also starts and ends a D3 gesture. Keep its click target intact.
+      if (!settled && !frame) settle();
+    });
+
+  // D3 accumulates wheel deltas at the pointer. Interpolating x, y and k by
+  // the same fraction keeps that location stationary, even on coarse wheels.
+  function easeWheel(now: number) {
+    const step = 1 - Math.exp(-Math.max(1, now - lastFrame) / 46);
+    lastFrame = now;
+    const dx = wheelTarget.x - transform.x;
+    const dy = wheelTarget.y - transform.y;
+    const dk = wheelTarget.k - transform.k;
+    if (Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dk) * 975) < 0.4) {
+      frame = 0;
+      draw(wheelTarget, true);
+      settled = true;
+      return;
+    }
+    draw(
+      zoomIdentity
+        .translate(transform.x + dx * step, transform.y + dy * step)
+        .scale(transform.k + dk * step),
+    );
+    frame = requestAnimationFrame(easeWheel);
+  }
+  function settle() {
+    settled = true;
+    if (layoutAt !== transform || markers.querySelector("[hidden]"))
+      draw(transform, true);
+  }
   let width = 0,
     height = 0,
     min = 1;
@@ -126,7 +180,7 @@ export function mountMap(pins: MapPin[], prefix = "") {
       " daycares mapped" +
       (areaPins
         ? " · Dashed pins mark ZIP or city areas."
-        : " · Select a pin to explore.")
+        : " · Scroll or pinch to zoom.")
     : "No locations available. Search below.";
   if (missing.length) {
     const list = document.createElement("button");
@@ -173,12 +227,14 @@ export function mountMap(pins: MapPin[], prefix = "") {
     panel.scrollTop = 0;
     dismiss.focus({ preventScroll: true });
   }
-  function center([x, y]: XY, scale: number) {
+  function center([x, y]: XY, scale: number, animate = true) {
     const k = Math.min(max, Math.max(min, scale));
     const next = zoomIdentity
       .translate(width / 2 - k * x, height / 2 - k * y)
       .scale(k);
-    selection.call(behavior.transform, next);
+    selection.interrupt();
+    if (!animate || reduced.matches) selection.call(behavior.transform, next);
+    else selection.transition().duration(490).call(behavior.transform, next);
   }
   const national = () => center([488, 310], min);
   const texas = () =>
@@ -199,17 +255,39 @@ export function mountMap(pins: MapPin[], prefix = "") {
     );
     view.focus({ preventScroll: true });
   }
-  function draw(t: ZoomTransform) {
-    close();
+  function draw(t: ZoomTransform, final = false, touches?: TouchList) {
     transform = t;
     const country = t.k < min * 1.6;
-    jump.textContent = country ? "Explore Texas →" : "← United States";
-    jump.onclick = country ? texas : national;
+    if (country !== countryView) {
+      countryView = country;
+      jump.textContent = country ? "Explore Texas →" : "← United States";
+      jump.onclick = country ? texas : national;
+      counties.style.display = country ? "none" : "";
+      root.classList.toggle("regional", !country);
+    }
     minus.disabled = t.k <= min;
     plus.disabled = t.k >= max;
     base.setAttribute("transform", t.toString());
-    counties.style.display = country ? "none" : "";
-    root.classList.toggle("regional", !country);
+    // Reproject the existing layer while moving. Recluster on substantial
+    // changes and once more at rest instead of rebuilding 14k points per frame.
+    if (!final && layoutAt && country === layoutAt.k < min * 1.6) {
+      const ratio = t.k / layoutAt.k;
+      const dx = t.x - layoutAt.x * ratio;
+      const dy = t.y - layoutAt.y * ratio;
+      if (
+        ratio > 0.74 &&
+        ratio < 1.35 &&
+        Math.abs(dx) < width / 3 &&
+        Math.abs(dy) < height / 3
+      ) {
+        markers.style.transform = `translate(${dx}px,${dy}px) scale(${ratio})`;
+        markers.style.setProperty("--counter-scale", String(1 / ratio));
+        return;
+      }
+    }
+    layoutAt = t;
+    markers.style.removeProperty("transform");
+    markers.style.removeProperty("--counter-scale");
     const groups =
       country && sites.length
         ? [{ x: t.applyX(432), y: t.applyY(465), sites }]
@@ -260,7 +338,17 @@ export function mountMap(pins: MapPin[], prefix = "") {
       };
       layer.append(pin);
     }
-    markers.replaceChildren(layer);
+    // Touch events keep their initial target throughout a pinch. Detaching a
+    // touched pin mid-gesture would stop subsequent moves reaching the map.
+    if (touches?.length) {
+      const held = new Set(Array.from(touches, (touch) => touch.target));
+      for (const child of Array.from(markers.children)) {
+        if (child instanceof HTMLElement && held.has(child))
+          child.hidden = true;
+        else child.remove();
+      }
+      markers.append(layer);
+    } else markers.replaceChildren(layer);
   }
   function resize() {
     if (
@@ -275,7 +363,8 @@ export function mountMap(pins: MapPin[], prefix = "") {
       [-85, -60],
       [1060, 660],
     ]);
-    national();
+    layoutAt = undefined;
+    center([488, 310], min, false);
   }
   selection.call(behavior);
   view.querySelector<SVGPathElement>(".texas")!.onclick = () => {
@@ -283,11 +372,11 @@ export function mountMap(pins: MapPin[], prefix = "") {
   };
   plus.onclick = () => {
     if (transform.k < min * 1.6) texas();
-    else selection.call(behavior.scaleBy, 2);
+    else center(transform.invert([width / 2, height / 2]), transform.k * 2);
   };
   minus.onclick = () => {
     if (transform.k / 2 < min * 1.6) national();
-    else selection.call(behavior.scaleBy, 0.5);
+    else center(transform.invert([width / 2, height / 2]), transform.k / 2);
   };
   reset.onclick = national;
   root.onkeydown = (e) => {
@@ -317,6 +406,8 @@ export function mountMap(pins: MapPin[], prefix = "") {
   resize();
   return () => {
     observer.disconnect();
-    selection.on(".zoom", null);
+    cancelAnimationFrame(frame);
+    behavior.on("zoom", null).on("end", null);
+    selection.interrupt().on(".zoom", null);
   };
 }

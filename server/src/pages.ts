@@ -150,7 +150,7 @@ export function renderHome(opts: {
           <strong>Available in Texas</strong>
           <button type="button" class="map-jump">Explore Texas →</button>
         </div>
-        <div class="map-view" tabindex="0" role="group" aria-label="Daycare map. Use plus and minus to zoom, arrows to pan and Escape to reset."></div>
+        <div class="map-view" tabindex="0" role="group" aria-label="Daycare map. Scroll, pinch, double-tap or use plus and minus to zoom. Drag or use arrows to pan. Escape resets the map."></div>
         <div class="map-tools">
           <button type="button" aria-label="Zoom in">+</button>
           <button type="button" aria-label="Zoom out">−</button>
