@@ -53,7 +53,8 @@ async function bumpLastSeen(
     await client.query(
       `UPDATE ${table}
        SET last_seen = now(), removed_from_source = false
-       WHERE state='TX' AND ${keyColumn} = ANY($1)`,
+       WHERE state='TX' AND ${keyColumn} = ANY($1)
+         ${table === 'facilities' ? '' : 'AND removed_from_source'}`,
       [part]
     );
   }
@@ -292,13 +293,25 @@ export type MarkedFacility = {
   operation_name: string | null;
 };
 
-// Called only inside the statewide publication transaction. Every row we
-// touched has last_seen = now(), PostgreSQL's transaction timestamp.
-export async function markMissing(client: pg.PoolClient, table: "facilities" | "inspections" | "violations") {
-  const returning = table === "facilities" ? " RETURNING operation_id, operation_number, last_seen, operation_name" : "";
+// Facilities retain the public last_seen timestamp. For inspections and findings,
+// compare the full incoming key set instead of rewriting every row every day.
+export async function markMissing(client: pg.PoolClient, table: "facilities" | "inspections" | "violations", keys?: string[]) {
+  if (table !== "facilities") {
+    if (!keys?.length) throw new Error("No keys for " + table);
+    const key = table === "inspections" ? "activity_id" : "non_compliance_id";
+    await client.query(
+      `UPDATE ${table} AS old SET removed_from_source=true
+        WHERE state='TX' AND NOT removed_from_source AND NOT EXISTS (
+          SELECT 1 FROM unnest($1::text[]) AS seen(id) WHERE seen.id=old.${key}
+        )`, [keys],
+    );
+    return [];
+  }
+
   const result = await client.query<MarkedFacility>(
-    `UPDATE ${table} SET removed_from_source = true
-      WHERE state='TX' AND last_seen < now() AND removed_from_source = false${returning}`
+    `UPDATE facilities SET removed_from_source = true
+      WHERE state='TX' AND last_seen < now() AND removed_from_source = false
+      RETURNING operation_id, operation_number, last_seen, operation_name`
   );
   return result.rows;
 }

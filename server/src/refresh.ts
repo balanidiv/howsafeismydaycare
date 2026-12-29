@@ -1,3 +1,4 @@
+import { reconcileRecords } from "./reconcileRecords.js";
 import { closePool, getPool, withClient } from "./db.js";
 import { migrate } from "./migrate.js";
 import {
@@ -288,14 +289,15 @@ async function runRefresh(
     const result = await withClient(async (client) => {
       await client.query("BEGIN");
       try {
+        if (!partial) await reconcileRecords(client, activities, deficiencies);
         const fac = await upsertFacilities(client, operations, runId, alertable);
         const insp = await upsertInspections(client, activities, runId, fac.numberByOpId, alertable);
         const viol = await upsertViolations(client, deficiencies, runId, fac.numberByOpId, alertable);
         let removedEvents = 0;
         if (!partial) {
           const missing = await markMissing(client, "facilities");
-          await markMissing(client, "inspections");
-          await markMissing(client, "violations");
+          await markMissing(client, "inspections", insp.keys);
+          await markMissing(client, "violations", viol.keys);
           if (alertable && missing.length)
             removedEvents = await insertEvents(client, runId, planFacilityRemoved(missing), true);
         }

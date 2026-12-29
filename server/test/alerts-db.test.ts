@@ -983,3 +983,22 @@ dbTest(
     assert.notEqual(keys[0], keys[2]);
   },
 );
+
+dbTest("renumbered Texas snapshots preserve links and only new findings trigger alerts", async () => {
+  await db().query(
+    "DELETE FROM diff_events; DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities",
+  );
+  const refresh = (a: string, v: string, extra = false) => {
+    const activity = { operation_id:"1", activity_id:a, activity_date:"2026-12-01T12:00:00",activity_type:"INSPECTION",violation_found:"Y" };
+    const violation = { operation_id:"1", activity_id:a, non_compliance_id:v, standard_number_description:"Playground gate",standard_risk_level:"High" };
+    const deficiencies = extra ? [violation, {...violation, non_compliance_id:v+"-second",standard_number_description:"First aid"}] : [violation];
+    return refreshTexas({ delayMs:0, retries:0, sendAlerts:false, fetchImpl:sodaFetch({activities:[activity],deficiencies}) });
+  };
+  await refresh("a1","v1");
+  assert.equal((await refresh("a2","v2")).events,0);
+  assert.equal((await refresh("a3","v3",true)).events,1);
+  const counts = await db().query("SELECT count(*) FROM violations v JOIN inspections i USING (activity_id, operation_id) WHERE NOT i.removed_from_source AND NOT v.removed_from_source");
+  assert.equal(counts.rows[0].count,"2");
+  const alerts = await db().query("SELECT source_key FROM diff_events WHERE alertable AND event_type='new_violation'");
+  assert.deepEqual(alerts.rows,[{source_key:"v3-second"}]);
+});
