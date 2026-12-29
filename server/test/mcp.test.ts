@@ -86,7 +86,7 @@ function fakeDb() {
     query: async (sql: string, params: unknown[] = []) => {
       const s = sql.replace(/\s+/g, " ");
       if (s.includes("FROM facilities") && s.includes("LIMIT 1")) {
-        return { rows: params[0] === "112236" || params[0] === "95997" ? [facility] : [] };
+        return { rows: params[0] === "112236" ? [facility] : [] };
       }
       if (s.includes("FROM facilities")) {
         return { rows: [facility] };
@@ -148,12 +148,6 @@ test("get_facility_record includes removed_from_source and last_seen", async () 
   const found = rec as { removed_from_source: boolean; last_seen: string };
   assert.equal(found.removed_from_source, true);
   assert.match(found.last_seen, /^2026-05-01T12:00:00/);
-});
-
-test("get_facility_record accepts operation_id from old Pages links", async () => {
-  const rec = await handleGetFacilityRecord(fakeDb(), "95997");
-  assert.equal("error" in rec, false);
-  assert.equal((rec as { operation_number: string }).operation_number, "112236");
 });
 
 test("get_facility_record 404s as not_found", async () => {

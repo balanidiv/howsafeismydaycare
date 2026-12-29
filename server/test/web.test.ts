@@ -62,6 +62,10 @@ function rawRequest(
 
 const okDb = {
   query: async () => ({ rows: [{ n: 1 }], rowCount: 1 }),
+  connect: async () => ({
+    query: async () => ({ rows: [], rowCount: 0 }),
+    release: () => undefined,
+  }),
 };
 
 test("cron default is 11:00 UTC", () => {
@@ -340,6 +344,102 @@ test("canonical host pass-through, www and railway.app redirect, health and mcp 
     assert.ok(mcp.status < 300, `mcp status ${mcp.status}`);
     assert.equal(mcp.location, undefined);
     assert.equal(mcp.body.includes("jsonrpc") || mcp.body.includes("event:"), true);
+
+    const unsubGet = await rawRequest(server, {
+      path: "/unsubscribe?token=abc",
+      host: OLD_HOST,
+    });
+    assert.equal(unsubGet.status, 301);
+    assert.equal(unsubGet.location, "https://safedaycares.com/unsubscribe?token=abc");
+
+    const unsubPost = await rawRequest(server, {
+      method: "POST",
+      path: "/unsubscribe",
+      host: OLD_HOST,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "token=abc",
+    });
+    assert.ok(unsubPost.status < 300, `unsub POST status ${unsubPost.status}`);
+    assert.equal(unsubPost.location, undefined);
+    assert.match(unsubPost.body, /Unsubscribe/);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+function facilityRow(over: Record<string, unknown>) {
+  return {
+    operation_status: "Y",
+    temporarily_closed: "NO",
+    address_line: "1 Main",
+    location_address: "1 Main",
+    city: "AUSTIN",
+    county: "TRAVIS",
+    zipcode: "78701",
+    phone_number: null,
+    total_capacity: "10",
+    licensed_to_serve_ages: "Infant",
+    hours_of_operation: null,
+    days_of_operation: null,
+    type_of_issuance: null,
+    issuance_date: null,
+    adverse_action: "NO",
+    corrective_action: "NO",
+    website_address: null,
+    source_url: null,
+    raw: { operation_status: "Y", temporarily_closed: "NO" },
+    content_hash: "x",
+    removed_from_source: false,
+    ...over,
+  };
+}
+
+test("GET /tx/:n is operation_number only; /tx/id/:id 301s and does not collide", async () => {
+  const southlake = facilityRow({
+    operation_id: "1511645",
+    operation_number: "999001",
+    operation_name: "Southlake Montessori",
+    operation_type: "Licensed Center",
+  });
+  const richardson = facilityRow({
+    operation_id: "other-id",
+    operation_number: "1511645",
+    operation_name: "Richardson ISD Northlake Elementary",
+    operation_type: "Licensed Center",
+  });
+  const db = {
+    query: async (sql: string, params: unknown[] = []) => {
+      const s = sql.replace(/\s+/g, " ");
+      if (/WHERE operation_id = \$1/.test(s)) {
+        return { rows: params[0] === southlake.operation_id ? [southlake] : [] };
+      }
+      if (/WHERE operation_number = \$1/.test(s)) {
+        if (params[0] === richardson.operation_number) return { rows: [richardson] };
+        if (params[0] === southlake.operation_number) return { rows: [southlake] };
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+  const app = createApp({ PUBLIC_BASE_URL: "http://127.0.0.1" }, { db: db as never });
+  const server = await listen(app);
+  try {
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    const byNumber = await fetch(`${base}/tx/1511645`);
+    const byNumberBody = await byNumber.text();
+    assert.equal(byNumber.status, 200);
+    assert.match(byNumberBody, /Richardson ISD Northlake Elementary/);
+    assert.equal(byNumberBody.includes("Southlake Montessori"), false);
+
+    const byId = await fetch(`${base}/tx/id/1511645`, { redirect: "manual" });
+    assert.equal(byId.status, 301);
+    assert.equal(byId.headers.get("location"), "/tx/999001");
+
+    const missing = await fetch(`${base}/tx/id/missing`);
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /operation id is not in the Texas snapshot/);
   } finally {
     await closeServer(server);
   }

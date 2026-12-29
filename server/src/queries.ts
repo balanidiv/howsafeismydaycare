@@ -102,11 +102,19 @@ export async function getFacilityByNumber(
   operationNumber: string
 ): Promise<FacilityRow | null> {
   const res = await db.query(
-    `SELECT * FROM facilities
-     WHERE operation_number = $1 OR operation_id = $1
-     ORDER BY CASE WHEN operation_number = $1 THEN 0 ELSE 1 END
-     LIMIT 1`,
+    `SELECT * FROM facilities WHERE operation_number = $1 LIMIT 1`,
     [operationNumber]
+  );
+  return (res.rows[0] as FacilityRow) || null;
+}
+
+export async function getFacilityById(
+  db: pg.Pool | pg.PoolClient,
+  operationId: string
+): Promise<FacilityRow | null> {
+  const res = await db.query(
+    `SELECT * FROM facilities WHERE operation_id = $1 LIMIT 1`,
+    [operationId]
   );
   return (res.rows[0] as FacilityRow) || null;
 }

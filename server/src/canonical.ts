@@ -15,8 +15,23 @@ export function canonicalFromEnv(
   }
 }
 
-export function isCanonicalExemptPath(path: string): boolean {
-  return path === "/health" || path === "/mcp" || path.startsWith("/mcp/");
+export function isCanonicalExempt(path: string, method = "GET"): boolean {
+  if (path === "/health" || path === "/mcp" || path.startsWith("/mcp/")) return true;
+  if (method === "POST" && path === "/unsubscribe") return true;
+  return false;
+}
+
+export function canonicalLocation(origin: string, originalUrl: string): string {
+  const fallback = `${origin}/`;
+  const path = originalUrl || "/";
+  if (!path.startsWith("/") || path.startsWith("//")) return fallback;
+  try {
+    const dest = new URL(path, origin);
+    if (dest.origin !== origin) return fallback;
+    return dest.href;
+  } catch {
+    return fallback;
+  }
 }
 
 export function canonicalRedirect(env: NodeJS.ProcessEnv = process.env) {
@@ -26,7 +41,7 @@ export function canonicalRedirect(env: NodeJS.ProcessEnv = process.env) {
       next();
       return;
     }
-    if (isCanonicalExemptPath(req.path)) {
+    if (isCanonicalExempt(req.path, req.method)) {
       next();
       return;
     }
@@ -36,6 +51,6 @@ export function canonicalRedirect(env: NodeJS.ProcessEnv = process.env) {
       return;
     }
     const status = req.method === "GET" || req.method === "HEAD" ? 301 : 308;
-    res.redirect(status, `${canon.origin}${req.originalUrl}`);
+    res.redirect(status, canonicalLocation(canon.origin, req.originalUrl));
   };
 }

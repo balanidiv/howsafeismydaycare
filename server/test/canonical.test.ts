@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { canonicalFromEnv, isCanonicalExemptPath } from "../src/canonical.js";
+import { canonicalFromEnv, canonicalLocation, isCanonicalExempt } from "../src/canonical.js";
 import { llmsTxt, robotsTxt } from "../src/html.js";
 import { repoRoot } from "../src/paths.js";
 import { buildSitemapIndex } from "../src/sitemap.js";
@@ -17,12 +17,25 @@ test("canonicalFromEnv reads host from PUBLIC_BASE_URL", () => {
   assert.deepEqual(c, { origin: "https://safedaycares.com", host: "safedaycares.com" });
 });
 
-test("health and mcp paths are exempt from the host redirect", () => {
-  assert.equal(isCanonicalExemptPath("/health"), true);
-  assert.equal(isCanonicalExemptPath("/mcp"), true);
-  assert.equal(isCanonicalExemptPath("/mcp/"), true);
-  assert.equal(isCanonicalExemptPath("/tx/112236"), false);
-  assert.equal(isCanonicalExemptPath("/about"), false);
+test("health, mcp, and POST unsubscribe are exempt from the host redirect", () => {
+  assert.equal(isCanonicalExempt("/health"), true);
+  assert.equal(isCanonicalExempt("/mcp", "POST"), true);
+  assert.equal(isCanonicalExempt("/mcp/"), true);
+  assert.equal(isCanonicalExempt("/unsubscribe", "POST"), true);
+  assert.equal(isCanonicalExempt("/unsubscribe", "GET"), false);
+  assert.equal(isCanonicalExempt("/tx/112236"), false);
+  assert.equal(isCanonicalExempt("/about"), false);
+});
+
+test("canonicalLocation keeps same-origin paths and drops unsafe targets", () => {
+  const origin = "https://safedaycares.com";
+  assert.equal(
+    canonicalLocation(origin, "/tx/112236?notice=hi"),
+    "https://safedaycares.com/tx/112236?notice=hi"
+  );
+  assert.equal(canonicalLocation(origin, "//evil.example/phish"), `${origin}/`);
+  assert.equal(canonicalLocation(origin, "@example.com/"), `${origin}/`);
+  assert.equal(canonicalLocation(origin, "https://evil.example/"), `${origin}/`);
 });
 
 test("robots, llms, and sitemap urls come from PUBLIC_BASE_URL", () => {
@@ -45,13 +58,15 @@ test("GitHub Pages html stubs redirect to safedaycares.com", () => {
   const facility = readFileSync(join(root, "facility.html"), "utf8");
   const about = readFileSync(join(root, "about.html"), "utf8");
   for (const html of [index, facility, about]) {
-    assert.match(html, /http-equiv="refresh"/i);
     assert.match(html, /location\.replace/);
     assert.match(html, /rel="canonical"/);
-    assert.match(html, /safedaycares\.com/);
+    assert.match(html, /<noscript>[\s\S]*http-equiv="refresh"/i);
+    const scriptAt = html.indexOf("<script>");
+    const refreshAt = html.search(/http-equiv="refresh"/i);
+    assert.ok(scriptAt >= 0 && scriptAt < refreshAt);
   }
   assert.match(index, /URLSearchParams\(location\.search\)\.get\("q"\)/);
   assert.match(facility, /URLSearchParams\(location\.search\)\.get\("id"\)/);
-  assert.match(facility, /\/tx\/" \+ encodeURIComponent\(id\)/);
+  assert.match(facility, /\/tx\/id\/" \+ encodeURIComponent\(id\)/);
   assert.match(about, /safedaycares\.com\/about/);
 });

@@ -20,6 +20,7 @@ import { subscribeNoticeCode } from "./notices.js";
 import { renderAbout, renderConfirmPage, renderFacilityPage, renderHome, renderSimple } from "./pages.js";
 import { stylesCssPath } from "./paths.js";
 import {
+  getFacilityById,
   getFacilityByNumber,
   listFacilityNumbers,
   listInspections,
@@ -130,6 +131,21 @@ export function createApp(
           })),
         })
       );
+    })
+  );
+
+  app.get(
+    "/tx/id/:id",
+    asyncHandler(async (req, res) => {
+      const facility = await getFacilityById(db(), req.params.id);
+      if (!facility) {
+        res
+          .status(404)
+          .type("html")
+          .send(renderSimple("Not found", "That operation id is not in the Texas snapshot."));
+        return;
+      }
+      res.redirect(301, `/tx/${encodeURIComponent(facility.operation_number)}`);
     })
   );
 

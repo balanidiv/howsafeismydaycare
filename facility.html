@@ -5,22 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Facility · How Safe Is My Daycare?</title>
   <link rel="canonical" href="https://safedaycares.com/" />
-  <meta http-equiv="refresh" content="0;url=https://safedaycares.com/" />
-</head>
-<body>
-  <p>This record has moved to <a id="go" href="https://safedaycares.com/">safedaycares.com</a>.</p>
   <script>
     (function () {
       var id = new URLSearchParams(location.search).get("id");
       var dest = id
-        ? "https://safedaycares.com/tx/" + encodeURIComponent(id)
+        ? "https://safedaycares.com/tx/id/" + encodeURIComponent(id)
         : "https://safedaycares.com/";
       var canon = document.querySelector('link[rel="canonical"]');
       if (canon) canon.href = dest;
-      var go = document.getElementById("go");
-      if (go) go.href = dest;
       location.replace(dest);
     })();
   </script>
+  <noscript>
+    <meta http-equiv="refresh" content="0;url=https://safedaycares.com/" />
+  </noscript>
+</head>
+<body>
+  <p>This record has moved to <a href="https://safedaycares.com/">safedaycares.com</a>.</p>
 </body>
 </html>
