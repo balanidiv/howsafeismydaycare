@@ -3,6 +3,7 @@ import { DAYCARE_TYPES, hhscRecordUrl } from "./config.js";
 import { gradeFacility } from "./grade.js";
 
 export type FacilityRow = {
+  community?: import("./community.js").Evidence[];
   operation_id: string;
   operation_number: string;
   operation_name: string | null;
@@ -53,14 +54,21 @@ export type ViolationRow = {
   raw: Record<string, unknown>;
 };
 
+export function licenseStatus(row: FacilityRow): string {
+  if (row.removed_from_source) return "No longer listed";
+  if (row.temporarily_closed?.toUpperCase() === "YES") return "Temporarily closed";
+  if (row.operation_status === "Y") return "Open";
+  return row.operation_status === "N" ? "Inactive" : "Unknown";
+}
+
 const DAYCARE_SQL = DAYCARE_TYPES.map((_, i) => `$${i + 1}`).join(",");
 
 export async function searchFacilities(
   db: pg.Pool | pg.PoolClient,
-  opts: { query?: string; city?: string; zip?: string; limit?: number }
+  opts: { query?: string; city?: string; zip?: string; limit?: number; offset?: number }
 ): Promise<FacilityRow[]> {
   const limit = Math.max(1, Math.min(Number(opts.limit) || 25, 100));
-  const clauses = [`removed_from_source = false`, `operation_type IN (${DAYCARE_SQL})`];
+  const clauses = [`state='TX'`, `removed_from_source = false`, `operation_type IN (${DAYCARE_SQL})`];
   const params: unknown[] = [...DAYCARE_TYPES];
   const q = (opts.query || "").trim();
   const city = (opts.city || "").trim();
@@ -77,7 +85,9 @@ export async function searchFacilities(
   if (q) {
     if (/^\d{5}$/.test(q) && !zip) {
       params.push(q + "%");
-      clauses.push(`zipcode LIKE $${params.length}`);
+      const zipIndex = params.length;
+      params.push(q);
+      clauses.push(`(zipcode LIKE $${zipIndex} OR operation_number = $${params.length} OR operation_id = $${params.length})`);
     } else {
       params.push("%" + q.toUpperCase() + "%");
       const likeIdx = params.length;
@@ -91,8 +101,10 @@ export async function searchFacilities(
     params.push("AUSTIN");
     clauses.push(`upper(city) = $${params.length}`);
   }
-  params.push(limit);
-  const sql = `SELECT * FROM facilities WHERE ${clauses.join(" AND ")} ORDER BY operation_name ASC LIMIT $${params.length}`;
+  params.push(limit, opts.offset ?? 0);
+  const sql = `SELECT * FROM facilities WHERE ${clauses.join(" AND ")}
+    ORDER BY operation_name ASC, operation_id ASC
+    LIMIT $${params.length - 1} OFFSET $${params.length}`;
   const res = await db.query(sql, params);
   return res.rows as FacilityRow[];
 }
@@ -102,7 +114,7 @@ export async function getFacilityByNumber(
   operationNumber: string
 ): Promise<FacilityRow | null> {
   const res = await db.query(
-    `SELECT * FROM facilities WHERE operation_number = $1 LIMIT 1`,
+    `SELECT * FROM facilities WHERE state='TX' AND operation_number = $1 LIMIT 1`,
     [operationNumber]
   );
   return (res.rows[0] as FacilityRow) || null;
@@ -113,7 +125,7 @@ export async function listInspections(
   operationId: string
 ): Promise<InspectionRow[]> {
   const res = await db.query(
-    `SELECT * FROM inspections WHERE operation_id = $1 AND removed_from_source = false
+    `SELECT * FROM inspections WHERE state='TX' AND operation_id = $1 AND removed_from_source = false
      ORDER BY activity_date DESC NULLS LAST`,
     [operationId]
   );
@@ -125,7 +137,7 @@ export async function listViolations(
   operationId: string
 ): Promise<ViolationRow[]> {
   const res = await db.query(
-    `SELECT * FROM violations WHERE operation_id = $1 AND removed_from_source = false
+    `SELECT * FROM violations WHERE state='TX' AND operation_id = $1 AND removed_from_source = false
      ORDER BY COALESCE(corrected_date, date_correction_verified) DESC NULLS LAST`,
     [operationId]
   );
@@ -138,7 +150,7 @@ export async function listInspectionsForOps(
 ): Promise<InspectionRow[]> {
   if (!operationIds.length) return [];
   const res = await db.query(
-    `SELECT * FROM inspections WHERE operation_id = ANY($1) AND removed_from_source = false`,
+    `SELECT * FROM inspections WHERE state='TX' AND operation_id = ANY($1) AND removed_from_source = false`,
     [operationIds]
   );
   return res.rows as InspectionRow[];
@@ -150,7 +162,7 @@ export async function listViolationsForOps(
 ): Promise<ViolationRow[]> {
   if (!operationIds.length) return [];
   const res = await db.query(
-    `SELECT * FROM violations WHERE operation_id = ANY($1) AND removed_from_source = false`,
+    `SELECT * FROM violations WHERE state='TX' AND operation_id = ANY($1) AND removed_from_source = false`,
     [operationIds]
   );
   return res.rows as ViolationRow[];
@@ -170,7 +182,7 @@ export async function listRecentViolations(
   opts: { since?: string; severity?: string; city?: string; limit?: number }
 ): Promise<Array<ViolationRow & { city?: string; operation_name?: string; operation_number?: string }>> {
   const limit = Math.max(1, Math.min(Number(opts.limit) || 25, 100));
-  const clauses = [`v.removed_from_source = false`, `f.operation_type IN (${DAYCARE_SQL})`];
+  const clauses = [`v.state='TX' AND NOT f.removed_from_source`, `v.removed_from_source = false`, `f.operation_type IN (${DAYCARE_SQL})`];
   const params: unknown[] = [...DAYCARE_TYPES];
   if (opts.since) {
     params.push(opts.since);
@@ -203,7 +215,7 @@ export async function listFacilityNumbers(
 ): Promise<string[]> {
   const res = await db.query(
     `SELECT operation_number FROM facilities
-     WHERE removed_from_source = false AND operation_type IN (${DAYCARE_SQL})
+     WHERE state='TX' AND removed_from_source = false AND operation_type IN (${DAYCARE_SQL})
      ORDER BY operation_number`,
     [...DAYCARE_TYPES]
   );
@@ -233,10 +245,11 @@ export async function facilityCounts(db: pg.Pool | pg.PoolClient): Promise<{
 export function lastInspection(acts: InspectionRow[]): InspectionRow | null {
   let best: InspectionRow | null = null;
   let bestTime = -Infinity;
+  const now = Date.now();
   for (const a of acts) {
     if (String(a.activity_type || "").toUpperCase() !== "INSPECTION") continue;
     const t = Date.parse(a.activity_date || "");
-    if (!Number.isFinite(t)) continue;
+    if (!Number.isFinite(t) || t > now) continue;
     if (t > bestTime) {
       bestTime = t;
       best = a;
@@ -260,17 +273,16 @@ export function facilityRecord(
     city: facility.city,
     zip: String(facility.zipcode || "").slice(0, 5),
     county: facility.county,
-    license_status: facility.operation_status === "Y" ? "Open" : "Inactive",
+    license_status: licenseStatus(facility),
     temporarily_closed: facility.temporarily_closed,
     capacity: facility.total_capacity,
     ages: facility.licensed_to_serve_ages,
     last_inspection: lastInspection(inspections),
     grade: {
-      letter: grade.letter,
-      score: grade.score,
-      label: grade.label,
+      ...grade,
+      version: "TX-1",
       driver,
-      uncorrectedHigh: grade.uncorrectedHigh,
+
     },
     official_url: hhscRecordUrl(facility.operation_id),
     removed_from_source: Boolean(facility.removed_from_source),

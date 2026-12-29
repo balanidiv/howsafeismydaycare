@@ -1,8 +1,15 @@
-import { alertsConfigured, publicBaseUrl } from "./config.js";
+import {
+  HHSC_SEARCH,
+  accountsConfigured,
+  billingConfigured,
+  smsConfigured,
+  publicBaseUrl,
+} from "./config.js";
 
 export function escapeHtml(s: unknown): string {
-  return String(s ?? "").replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] || c
+  return String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] || c,
   );
 }
 
@@ -12,8 +19,15 @@ export function layout(opts: {
   jsonLd?: unknown;
   body: string;
   env?: NodeJS.ProcessEnv;
+  alertsPage?: boolean;
 }): string {
-  const desc = opts.description || "Texas HHSC daycare licenses, inspections, and findings in parent words.";
+  const desc =
+    opts.description || "Search Texas daycare licenses, inspections and violations from Texas HHSC.";
+  const headerLink = opts.alertsPage
+    ? '<a class="rubric-link" href="/">Find a daycare</a>'
+    : accountsConfigured(opts.env)
+      ? '<a class="rubric-link" href="/alerts">My alerts</a>'
+      : '<a class="rubric-link" href="/about">How we grade</a>';
   const jsonLd = opts.jsonLd
     ? `<script type="application/ld+json">${JSON.stringify(opts.jsonLd).replace(/</g, "\\u003c")}</script>`
     : "";
@@ -24,24 +38,27 @@ export function layout(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(opts.title)}</title>
   <meta name="description" content="${escapeHtml(desc)}" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;650;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
   ${jsonLd}
 </head>
 <body>
+  <a href="#content" class="skip">Skip to content</a>
   <header class="chrome">
     <div class="wrap chrome-inner">
-      <a class="logo" href="/">How Safe Is My Daycare?</a>
-      <a class="chrome-link" href="https://divy.am/" rel="noopener">Div Balani</a>
+      <a class="logo" href="/" aria-label="HowSafe home">
+        <svg width="33" height="35" viewBox="0 0 34 36" fill="none" aria-hidden="true">
+          <path d="M2 12 17 1l15 11v8q0 9-15 15Q2 29 2 20Z" fill="currentColor"/>
+          <path d="M10 18l5 5 10-11" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>HowSafe</a>
+      ${headerLink}
     </div>
   </header>
-  ${opts.body}
+  <div id="content" tabindex="-1">${opts.body}</div>
   <footer>
-    <div class="wrap">
-      <div>Source: Texas HHSC Child Care Licensing open data. Not an official state grade.</div>
-      <div><a href="/about">Methodology</a></div>
+    <div class="wrap site-footer">
+      <span>Source: Texas HHSC</span>
+      <a href="${HHSC_SEARCH}">Check current license status</a>
+      <a href="/about">How we grade</a>
     </div>
   </footer>
 </body>
@@ -53,7 +70,7 @@ export function robotsTxt(env?: NodeJS.ProcessEnv): string {
   return `User-agent: *
 Allow: /
 Disallow: /mcp
-Disallow: /confirm
+Disallow: /alerts
 Disallow: /unsubscribe
 Sitemap: ${base}/sitemap.xml
 `;
@@ -68,7 +85,7 @@ Texas-only lookup of HHSC Child Care Regulation records: licenses, inspections, 
 Coverage: Licensed Center, Licensed Child-Care Home, Registered Child-Care Home, Listed Family Home.
 
 Data: Texas Open Data Portal (CC0) — operations bc5r-88dy, activities m5q4-3y3d, non-compliance tqgd-mf4x on data.texas.gov.
-Grades are computed by this project from those records. They are not assigned by the State of Texas.
+Check the official file for current status. Record counts vary by provider type.
 
 Facility pages: ${base}/tx/{operation_number}
 Search: ${base}/
@@ -86,18 +103,14 @@ export function alertsComingSoon(): string {
 export function subscribeForm(
   operationNumber: string,
   env?: NodeJS.ProcessEnv,
-  opts?: { removed?: boolean }
+  opts?: { removed?: boolean },
 ): string {
   if (opts?.removed) {
     return `<p class="muted">Alerts are unavailable because this facility is no longer in Texas records.</p>`;
   }
-  if (!alertsConfigured(env)) return alertsComingSoon();
-  return `<form class="search" method="post" action="/tx/${escapeHtml(operationNumber)}/subscribe">
-    <label for="email">Email alerts for this file</label>
-    <div class="search-pill">
-      <input id="email" name="email" type="email" required placeholder="you@example.com" autocomplete="email" />
-      <button type="submit">Subscribe</button>
-    </div>
-  </form>
-  <p class="muted">Double opt-in. One digest on nights with new findings. Unsubscribe in one click.</p>`;
+  if (!accountsConfigured(env)) return alertsComingSoon();
+  const config = env ?? process.env;
+  return `<p>Get ${smsConfigured(config) ? "email or text alerts" : "an email"} when Texas reports a new violation here.</p>
+    <a class="clerk-login" href="/alerts?q=${encodeURIComponent(operationNumber)}">Set up alerts for this daycare</a>
+    <small>Follow one daycare free.${billingConfigured(config) ? " Add four more for $10/month." : ""}</small>`;
 }

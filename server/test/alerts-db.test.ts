@@ -1,16 +1,18 @@
+import { accountFor } from "../src/clerk.js";
+import type { AddressInfo } from "node:net";
+import { createApp } from "../src/web.js";
+import { follow, transaction } from "../src/follows.js";
+import { reconcile, type Billing } from "../src/billing.js";
+import twilio from "twilio";
+
+import { searchFacilities } from "../src/queries.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import pg from "pg";
-import {
-  confirmSubscribe,
-  lookupPendingConfirm,
-  sendAlertDigest,
-  startSubscribe,
-  unsubscribeByToken,
-} from "../src/alerts.js";
+import { sendAlertDigest, unsubscribeByToken } from "../src/alerts.js";
 import { resetPool } from "../src/db.js";
 import { sha256Hex, unsubscribeToken } from "../src/hash.js";
 import { migrate } from "../src/migrate.js";
@@ -18,7 +20,7 @@ import { REFRESH_LOCK } from "../src/config.js";
 import { refreshTexas } from "../src/refresh.js";
 
 const fixtures = JSON.parse(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/soda-pages.json"), "utf8")
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/soda-pages.json"), "utf8"),
 );
 
 const TEST_URL = process.env.TEST_DATABASE_URL || "";
@@ -26,12 +28,6 @@ const skipDb = !TEST_URL;
 
 async function connectDb(): Promise<pg.Pool> {
   return new pg.Pool({ connectionString: TEST_URL, max: 4 });
-}
-
-function tokenFromHtml(html: string): string {
-  const m = html.match(/token=([0-9a-f]+)/i);
-  assert.ok(m, "confirm token missing from email");
-  return m[1];
 }
 
 function sodaFetch(payload: {
@@ -46,7 +42,8 @@ function sodaFetch(payload: {
     if (ds === "bc5r-88dy") body = payload.operations || fixtures.page1;
     else if (ds === "m5q4-3y3d") body = payload.activities || fixtures.inspections;
     else if (ds === "tqgd-mf4x") body = payload.deficiencies || fixtures.violations;
-    return { ok: true, status: 200, json: async () => body };
+    const result = u.searchParams.has("$select") ? [{ n: String(body.length) }] : body;
+    return { ok: true, status: 200, json: async () => result };
   };
 }
 
@@ -86,99 +83,9 @@ async function seedFacility(operationNumber = "112236") {
     ON CONFLICT (state, operation_id) DO UPDATE SET
       operation_number = EXCLUDED.operation_number,
       operation_name = EXCLUDED.operation_name`,
-    [`op-${operationNumber}`, operationNumber, "Seed Care"]
+    [`op-${operationNumber}`, operationNumber, "Seed Care"],
   );
 }
-
-dbTest("re-subscribe of an unsubscribed email does not re-enable mail until confirm", async () => {
-  await seedFacility();
-  await db().query(`DELETE FROM email_log`);
-  await db().query(`DELETE FROM pending_subscriptions`);
-  await db().query(`DELETE FROM subscriptions`);
-  await db().query(`DELETE FROM subscribers`);
-
-  const inserted = await db().query(
-    `INSERT INTO subscribers (email, confirmed_at, unsubscribed_at, unsubscribe_token_hash)
-     VALUES ('parent@example.com', now() - interval '7 days', now() - interval '1 day', $1)
-     RETURNING id`,
-    [sha256Hex("old-token")]
-  );
-  const subscriberId = inserted.rows[0].id as number;
-  await db().query(
-    `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, '112236')`,
-    [subscriberId]
-  );
-
-  const env = {
-    RESEND_API_KEY: "re_test",
-    ALERTS_FROM: "alerts@example.com",
-    PUBLIC_BASE_URL: "https://howsafe.example",
-    TOKEN_SECRET: "test-unsub-secret",
-    DATABASE_URL: TEST_URL,
-  };
-  let html = "";
-  const started = await startSubscribe({
-    email: "parent@example.com",
-    operationNumber: "112236",
-    env,
-    db: db(),
-    sendEmail: async (msg) => {
-      html = msg.html;
-    },
-  });
-  assert.equal(started.ok, true);
-
-  const afterStart = await db().query(
-    `SELECT unsubscribed_at, unsubscribe_token_hash, confirmed_at FROM subscribers WHERE id = $1`,
-    [subscriberId]
-  );
-  assert.ok(afterStart.rows[0].unsubscribed_at, "must stay unsubscribed until confirm");
-  assert.equal(afterStart.rows[0].unsubscribe_token_hash, sha256Hex("old-token"));
-
-  const pending = await db().query(
-    `SELECT email, operation_number FROM pending_subscriptions WHERE email = 'parent@example.com'`
-  );
-  assert.equal(pending.rowCount, 1);
-
-  let digestCalls = 0;
-  const beforeConfirm = await sendAlertDigest({
-    env,
-    db: db(),
-    sendEmail: async () => {
-      digestCalls += 1;
-    },
-  });
-  assert.equal(digestCalls, 0);
-  assert.equal(beforeConfirm.sent || 0, 0);
-
-  const token = tokenFromHtml(html);
-  const confirmed = await confirmSubscribe(token, db(), env);
-  assert.equal(confirmed.ok, true);
-
-  const afterConfirm = await db().query(
-    `SELECT unsubscribed_at IS NULL AS active, unsubscribe_token_hash FROM subscribers WHERE id = $1`,
-    [subscriberId]
-  );
-  assert.equal(afterConfirm.rows[0].active, true);
-  assert.equal(
-    afterConfirm.rows[0].unsubscribe_token_hash,
-    sha256Hex(unsubscribeToken(subscriberId, env.TOKEN_SECRET))
-  );
-});
-
-dbTest("confirm uses the pending row and rejects expired tokens", async () => {
-  await seedFacility("100");
-  await db().query(`DELETE FROM pending_subscriptions`);
-  const token = "deadbeef".repeat(8);
-  await db().query(
-    `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
-     VALUES ('late@example.com', '100', $1, now() - interval '1 hour')`,
-    [sha256Hex(token)]
-  );
-  const result = await confirmSubscribe(token, db(), { TOKEN_SECRET: "test-unsub-secret" });
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, "bad_token");
-});
 
 dbTest("digest continues after a Resend failure and keeps a stable unsubscribe token", async () => {
   await seedFacility("100");
@@ -191,12 +98,12 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
   const a = await db().query(
     `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
      VALUES ('a@example.com', now(), $1) RETURNING id`,
-    [sha256Hex(unsubscribeToken(1, secret))]
+    [sha256Hex(unsubscribeToken(1, secret))],
   );
   const b = await db().query(
     `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
      VALUES ('b@example.com', now(), $1) RETURNING id`,
-    [sha256Hex(unsubscribeToken(2, secret))]
+    [sha256Hex(unsubscribeToken(2, secret))],
   );
   const idA = a.rows[0].id as number;
   const idB = b.rows[0].id as number;
@@ -210,11 +117,11 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
   ]);
   await db().query(
     `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, '100'), ($2, '100')`,
-    [idA, idB]
+    [idA, idB],
   );
   await db().query(
     `INSERT INTO diff_events (event_type, operation_number, operation_id, source_key, content_hash, payload, alertable)
-     VALUES ('new_violation', '100', '1', 'nc-digest', 'hash-d', '{}'::jsonb, true)`
+     VALUES ('new_violation', '100', '1', 'nc-digest', 'hash-d', '{}'::jsonb, true)`,
   );
 
   const env = {
@@ -229,6 +136,7 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
   const result = await sendAlertDigest({
     env,
     db: db(),
+    verify: async () => true,
     sendEmail: async (msg) => {
       to.push(msg.to);
       unsub.add(msg.headers?.["List-Unsubscribe"] || "");
@@ -246,91 +154,92 @@ dbTest("digest continues after a Resend failure and keeps a stable unsubscribe t
     `SELECT s.email, ss.last_event_id
      FROM subscribers s JOIN subscriptions ss ON ss.subscriber_id = s.id
      WHERE s.id IN ($1, $2) ORDER BY s.email`,
-    [idA, idB]
+    [idA, idB],
   );
   assert.equal(Number(watermarks.rows[0].last_event_id), 0);
   assert.ok(Number(watermarks.rows[1].last_event_id) > 0);
 });
 
-dbTest("first successful refresh is baseline; a failed pull ends as error; digest errors leave status ok", async () => {
-  await db().query(`DELETE FROM email_log`);
-  await db().query(`DELETE FROM subscriptions`);
-  await db().query(`DELETE FROM subscribers`);
-  await db().query(`DELETE FROM pending_subscriptions`);
-  await db().query(`DELETE FROM violations`);
-  await db().query(`DELETE FROM inspections`);
-  await db().query(`DELETE FROM facilities`);
-  await db().query(`DELETE FROM diff_events`);
-  await db().query(`DELETE FROM refresh_runs`);
+dbTest(
+  "first successful refresh is baseline; a failed pull ends as error; digest errors leave status ok",
+  async () => {
+    await db().query(`DELETE FROM email_log`);
+    await db().query(`DELETE FROM subscriptions`);
+    await db().query(`DELETE FROM subscribers`);
+    await db().query(`DELETE FROM pending_subscriptions`);
+    await db().query(`DELETE FROM violations`);
+    await db().query(`DELETE FROM inspections`);
+    await db().query(`DELETE FROM facilities`);
+    await db().query(`DELETE FROM diff_events`);
+    await db().query(`DELETE FROM refresh_runs`);
 
-  const first = await refreshTexas({
-    delayMs: 0,
-    retries: 0,
-    sendAlerts: false,
-    markRemoved: true,
-    fetchImpl: sodaFetch({}),
-    sleep: async () => undefined,
-  });
-  assert.ok(first.events > 0);
-  const baseline = await db().query(`SELECT alertable FROM diff_events`);
-  assert.ok(baseline.rows.every((r) => r.alertable === false));
-  const okRun = await db().query(`SELECT status FROM refresh_runs WHERE id = $1`, [first.runId]);
-  assert.equal(okRun.rows[0].status, "ok");
+    const first = await refreshTexas({
+      delayMs: 0,
+      retries: 0,
+      sendAlerts: false,
+      markRemoved: true,
+      fetchImpl: sodaFetch({}),
+      sleep: async () => undefined,
+    });
+    assert.ok(first.events > 0);
+    const baseline = await db().query(`SELECT alertable FROM diff_events`);
+    assert.ok(baseline.rows.every((r) => r.alertable === false));
+    const okRun = await db().query(`SELECT status FROM refresh_runs WHERE id = $1`, [first.runId]);
+    assert.equal(okRun.rows[0].status, "ok");
 
-  const extra = {
-    non_compliance_id: "nc-new",
-    activity_id: "act-1",
-    operation_id: "1",
-    standard_risk_level: "High",
-    standard_number_description: "new finding",
-    narrative: "later",
-    corrected_at_inspection: "N",
-    corrected_date: null,
-    date_correction_verified: null,
-  };
-  const second = await refreshTexas({
-    delayMs: 0,
-    retries: 0,
-    sendAlerts: false,
-    fetchImpl: sodaFetch({ deficiencies: [...fixtures.violations, extra] }),
-    sleep: async () => undefined,
-  });
-  const later = await db().query(
-    `SELECT alertable FROM diff_events WHERE source_key = 'nc-new'`
-  );
-  assert.equal(later.rows[0].alertable, true);
-  assert.ok(second.events >= 1);
+    const extra = {
+      non_compliance_id: "nc-new",
+      activity_id: "act-1",
+      operation_id: "1",
+      standard_risk_level: "High",
+      standard_number_description: "new finding",
+      narrative: "later",
+      corrected_at_inspection: "N",
+      corrected_date: null,
+      date_correction_verified: null,
+    };
+    const second = await refreshTexas({
+      delayMs: 0,
+      retries: 0,
+      sendAlerts: false,
+      fetchImpl: sodaFetch({ deficiencies: [...fixtures.violations, extra] }),
+      sleep: async () => undefined,
+    });
+    const later = await db().query(`SELECT alertable FROM diff_events WHERE source_key = 'nc-new'`);
+    assert.equal(later.rows[0].alertable, true);
+    assert.ok(second.events >= 1);
 
-  process.env.RESEND_API_KEY = "re_test";
-  process.env.ALERTS_FROM = "alerts@example.com";
-  const withAlerts = await refreshTexas({
-    delayMs: 0,
-    retries: 0,
-    sendAlerts: true,
-    fetchImpl: sodaFetch({ deficiencies: [...fixtures.violations, extra] }),
-    sleep: async () => undefined,
-  });
-  const stillOk = await db().query(`SELECT status FROM refresh_runs WHERE id = $1`, [withAlerts.runId]);
-  assert.equal(stillOk.rows[0].status, "ok");
+    process.env.RESEND_API_KEY = "re_test";
+    process.env.ALERTS_FROM = "alerts@example.com";
+    const withAlerts = await refreshTexas({
+      delayMs: 0,
+      retries: 0,
+      sendAlerts: true,
+      fetchImpl: sodaFetch({ deficiencies: [...fixtures.violations, extra] }),
+      sleep: async () => undefined,
+    });
+    const stillOk = await db().query(`SELECT status FROM refresh_runs WHERE id = $1`, [withAlerts.runId]);
+    assert.equal(stillOk.rows[0].status, "ok");
 
-  await assert.rejects(
-    () =>
-      refreshTexas({
-        delayMs: 0,
-        retries: 0,
-        sendAlerts: false,
-        fetchImpl: async () => ({ ok: false, status: 500, json: async () => [] }),
-        sleep: async () => undefined,
-      }),
-    /500/
-  );
-  const errRun = await db().query(
-    `SELECT status FROM refresh_runs WHERE status = 'error' ORDER BY id DESC LIMIT 1`
-  );
-  assert.equal(errRun.rows[0].status, "error");
-  delete process.env.RESEND_API_KEY;
-  delete process.env.ALERTS_FROM;
-});
+    await assert.rejects(
+      () =>
+        refreshTexas({
+          delayMs: 0,
+          retries: 0,
+          sendAlerts: false,
+          fetchImpl: async () => ({ ok: false, status: 500, json: async () => [] }),
+          sleep: async () => undefined,
+        }),
+      /500/,
+    );
+    const errRun = await db().query(
+      `SELECT status FROM refresh_runs WHERE status = 'error' ORDER BY id DESC LIMIT 1`,
+    );
+    assert.equal(errRun.rows[0].status, "error");
+    delete process.env.RESEND_API_KEY;
+    delete process.env.ALERTS_FROM;
+  },
+);
 
 dbTest("a truncated full pull does not mark missing facilities removed", async () => {
   await db().query(`DELETE FROM violations`);
@@ -342,20 +251,21 @@ dbTest("a truncated full pull does not mark missing facilities removed", async (
     await db().query(
       `INSERT INTO facilities (operation_id, operation_number, operation_name, operation_type, operation_status, raw, content_hash)
        VALUES ($1, $2, $3, 'Licensed Center', 'Y', '{}'::jsonb, 'seed')`,
-      [`keep-${i}`, `900${i}`, `Keep ${i}`]
+      [`keep-${i}`, `900${i}`, `Keep ${i}`],
     );
   }
-  const result = await refreshTexas({
-    delayMs: 0,
-    retries: 0,
-    sendAlerts: false,
-    markRemoved: true,
-    fetchImpl: sodaFetch({}),
-    sleep: async () => undefined,
-  });
-  assert.equal(result.skipped, undefined);
+  await assert.rejects(
+    refreshTexas({
+      delayMs: 0,
+      retries: 0,
+      sendAlerts: false,
+      markRemoved: true,
+      fetchImpl: sodaFetch({}),
+    }),
+    /count drop/,
+  );
   const kept = await db().query(
-    `SELECT count(*)::int AS n FROM facilities WHERE operation_id LIKE 'keep-%' AND removed_from_source = false`
+    `SELECT count(*)::int AS n FROM facilities WHERE operation_id LIKE 'keep-%' AND removed_from_source = false`,
   );
   assert.equal(kept.rows[0].n, 10);
 });
@@ -374,7 +284,9 @@ dbTest("overlapping refresh exits cleanly without a running row", async () => {
     assert.equal(result.skipped, true);
     assert.equal(result.reason, "locked");
     assert.equal(result.runId, 0);
-    const running = await db().query(`SELECT count(*)::int AS n FROM refresh_runs WHERE status = 'running'`);
+    const running = await db().query(
+      `SELECT count(*)::int AS n FROM refresh_runs WHERE status = 'running'`,
+    );
     assert.equal(running.rows[0].n, 0);
   } finally {
     await holder.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);
@@ -391,7 +303,7 @@ dbTest("unsubscribe deletes all subscriptions so they are not revived", async ()
   const sub = await db().query(
     `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
      VALUES ('gone@example.com', now(), $1) RETURNING id`,
-    [sha256Hex("placeholder")]
+    [sha256Hex("placeholder")],
   );
   const id = sub.rows[0].id as number;
   const raw = unsubscribeToken(id, secret);
@@ -402,91 +314,60 @@ dbTest("unsubscribe deletes all subscriptions so they are not revived", async ()
   await seedFacility("200");
   await db().query(
     `INSERT INTO subscriptions (subscriber_id, operation_number) VALUES ($1, '112236'), ($1, '100')`,
-    [id]
+    [id],
   );
   const result = await unsubscribeByToken(raw, db());
   assert.equal(result.ok, true);
-  const left = await db().query(`SELECT count(*)::int AS n FROM subscriptions WHERE subscriber_id = $1`, [id]);
+  const left = await db().query(`SELECT count(*)::int AS n FROM subscriptions WHERE subscriber_id = $1`, [
+    id,
+  ]);
   assert.equal(left.rows[0].n, 0);
-  const row = await db().query(`SELECT unsubscribed_at IS NOT NULL AS gone FROM subscribers WHERE id = $1`, [id]);
+  const row = await db().query(
+    `SELECT unsubscribed_at IS NOT NULL AS gone FROM subscribers WHERE id = $1`,
+    [id],
+  );
   assert.equal(row.rows[0].gone, true);
 
   await db().query(`DELETE FROM pending_subscriptions`);
-  const token = "bb".repeat(32);
-  await db().query(
-    `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
-     VALUES ('gone@example.com', '200', $1, now() + interval '1 hour')`,
-    [sha256Hex(token)]
-  );
-  const confirmed = await confirmSubscribe(token, db(), { TOKEN_SECRET: secret });
-  assert.equal(confirmed.ok, true);
+  await seedFacility("200");
+  assert.equal(await transaction(db(), (c) => follow(c, String(id), "200")), "added");
   const revived = await db().query(
     `SELECT operation_number FROM subscriptions WHERE subscriber_id = $1 ORDER BY operation_number`,
-    [id]
+    [id],
   );
   assert.equal(revived.rowCount, 1);
   assert.equal(revived.rows[0].operation_number, "200");
 });
 
-dbTest("startSubscribe rejects facilities removed from Texas records", async () => {
-  await seedFacility("112236");
-  await db().query(`UPDATE facilities SET removed_from_source = true WHERE operation_number = '112236'`);
-  const started = await startSubscribe({
-    email: "later@example.com",
-    operationNumber: "112236",
-    env: {
-      RESEND_API_KEY: "re_test",
-      ALERTS_FROM: "alerts@example.com",
-      TOKEN_SECRET: "test-unsub-secret",
-      DATABASE_URL: TEST_URL,
-    },
-    db: db(),
-    sendEmail: async () => {
-      throw new Error("should not send");
-    },
-  });
-  assert.equal(started.ok, false);
-  assert.equal(started.reason, "removed_facility");
+dbTest("a removed facility cannot be followed", async () => {
+  await seedFacility();
+  await db().query("UPDATE facilities SET removed_from_source=true WHERE operation_number='112236'");
+  const owner = await accountFor(db(), { userId: "user_removed", email: "removed@example.com" });
+  assert.equal(await transaction(db(), (c) => follow(c, owner!.id, "112236")), "unavailable");
 });
 
 dbTest("003 puts last_event_id on subscriptions and drops alert_queue", async () => {
   const onSubs = await db().query(
     `SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'last_event_id'`
+     WHERE table_schema = 'public' AND table_name = 'subscriptions' AND column_name = 'last_event_id'`,
   );
   assert.equal(onSubs.rowCount, 1);
   const onSubscribers = await db().query(
     `SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'subscribers' AND column_name = 'last_event_id'`
+     WHERE table_schema = 'public' AND table_name = 'subscribers' AND column_name = 'last_event_id'`,
   );
   assert.equal(onSubscribers.rowCount, 0);
   const queue = await db().query(`SELECT to_regclass('public.alert_queue') AS t`);
   assert.equal(queue.rows[0].t, null);
 });
 
-dbTest("GET confirm lookup does not consume the pending row", async () => {
-  await seedFacility();
-  await db().query(`DELETE FROM pending_subscriptions`);
-  const token = "aa".repeat(32);
-  await db().query(
-    `INSERT INTO pending_subscriptions (email, operation_number, confirm_token_hash, expires_at)
-     VALUES ('peek@example.com', '112236', $1, now() + interval '1 hour')`,
-    [sha256Hex(token)]
-  );
-  const peeked = await lookupPendingConfirm(token, db());
-  assert.equal(peeked.ok, true);
-  const still = await db().query(
-    `SELECT count(*)::int AS n FROM pending_subscriptions WHERE confirm_token_hash = $1`,
-    [sha256Hex(token)]
-  );
-  assert.equal(still.rows[0].n, 1);
-  const confirmed = await confirmSubscribe(token, db(), { TOKEN_SECRET: "test-unsub-secret" });
-  assert.equal(confirmed.ok, true);
-  const gone = await db().query(
-    `SELECT count(*)::int AS n FROM pending_subscriptions WHERE confirm_token_hash = $1`,
-    [sha256Hex(token)]
-  );
-  assert.equal(gone.rows[0].n, 0);
+dbTest("a Clerk identity cannot inherit another account by email", async () => {
+  const first = await accountFor(db(), { userId: "user_first", email: "unique@example.com" });
+  assert.ok(first);
+  assert.equal(await accountFor(db(), { userId: "user_other", email: "unique@example.com" }), undefined);
+  const changed = await accountFor(db(), { userId: "user_first", email: "changed@example.com" });
+  assert.equal(first.id, changed?.id);
+  assert.equal(changed?.email, "changed@example.com");
 });
 
 dbTest("per-subscription watermark does not skip unsent events on the first facility", async () => {
@@ -499,14 +380,14 @@ dbTest("per-subscription watermark does not skip unsent events on the first faci
   const ev100 = await db().query(
     `INSERT INTO diff_events (event_type, operation_number, operation_id, source_key, content_hash, payload, alertable)
      VALUES ('new_violation', '100', '1', 'nc-a', 'h-a', '{"standard_risk_level":"High"}'::jsonb, true)
-     RETURNING id`
+     RETURNING id`,
   );
   const firstId = Number(ev100.rows[0].id);
   const secret = "test-unsub-secret";
   const sub = await db().query(
-    `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash)
-     VALUES ('two@example.com', now(), $1) RETURNING id`,
-    [sha256Hex("x")]
+    `INSERT INTO subscribers (email, confirmed_at, unsubscribe_token_hash, paid_until)
+     VALUES ('two@example.com', now(), $1, now()+interval '1 month') RETURNING id`,
+    [sha256Hex("x")],
   );
   const id = sub.rows[0].id as number;
   await db().query(`UPDATE subscribers SET unsubscribe_token_hash = $2 WHERE id = $1`, [
@@ -515,17 +396,17 @@ dbTest("per-subscription watermark does not skip unsent events on the first faci
   ]);
   await db().query(
     `INSERT INTO subscriptions (subscriber_id, operation_number, last_event_id) VALUES ($1, '100', 0)`,
-    [id]
+    [id],
   );
   const ev200 = await db().query(
     `INSERT INTO diff_events (event_type, operation_number, operation_id, source_key, content_hash, payload, alertable)
      VALUES ('new_inspection', '200', '2', 'act-b', 'h-b', '{}'::jsonb, true)
-     RETURNING id`
+     RETURNING id`,
   );
   const secondId = Number(ev200.rows[0].id);
   await db().query(
     `INSERT INTO subscriptions (subscriber_id, operation_number, last_event_id) VALUES ($1, '200', $2)`,
-    [id, secondId]
+    [id, secondId],
   );
   const seen: string[] = [];
   await sendAlertDigest({
@@ -537,6 +418,7 @@ dbTest("per-subscription watermark does not skip unsent events on the first faci
       DATABASE_URL: TEST_URL,
     },
     db: db(),
+    verify: async () => true,
     sendEmail: async (msg) => {
       seen.push(msg.html);
     },
@@ -546,7 +428,7 @@ dbTest("per-subscription watermark does not skip unsent events on the first faci
   assert.equal(seen[0].includes("New inspection"), false);
   const marks = await db().query(
     `SELECT operation_number, last_event_id FROM subscriptions WHERE subscriber_id = $1 ORDER BY operation_number`,
-    [id]
+    [id],
   );
   assert.ok(Number(marks.rows[0].last_event_id) >= firstId);
   assert.equal(Number(marks.rows[1].last_event_id), secondId);
@@ -572,7 +454,7 @@ dbTest("non-baseline refresh emits facility_removed when a facility drops out", 
     retries: 0,
     sendAlerts: false,
     markRemoved: true,
-    fetchImpl: sodaFetch({ operations: allOps, activities: [], deficiencies: [] }),
+    fetchImpl: sodaFetch({ operations: allOps }),
     sleep: async () => undefined,
   });
   const second = await refreshTexas({
@@ -580,18 +462,524 @@ dbTest("non-baseline refresh emits facility_removed when a facility drops out", 
     retries: 0,
     sendAlerts: false,
     markRemoved: true,
-    fetchImpl: sodaFetch({ operations: allOps.slice(0, 4), activities: [], deficiencies: [] }),
+    fetchImpl: sodaFetch({ operations: allOps.slice(0, 4) }),
     sleep: async () => undefined,
   });
   assert.ok(second.events >= 1);
   const removed = await db().query(
-    `SELECT event_type, alertable, operation_number FROM diff_events WHERE event_type = 'facility_removed'`
+    `SELECT event_type, alertable, operation_number FROM diff_events WHERE event_type = 'facility_removed'`,
   );
   assert.equal(removed.rowCount, 1);
   assert.equal(removed.rows[0].alertable, true);
   assert.equal(removed.rows[0].operation_number, "105");
   const flag = await db().query(
-    `SELECT removed_from_source FROM facilities WHERE operation_number = '105'`
+    `SELECT removed_from_source FROM facilities WHERE operation_number = '105'`,
   );
   assert.equal(flag.rows[0].removed_from_source, true);
 });
+
+dbTest("search breaks name ties consistently across pages", async () => {
+  const client = await db().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`INSERT INTO facilities
+      (operation_id, operation_number, operation_name, operation_type, raw, content_hash)
+      SELECT n::text, n::text, 'Paging Fixture', 'Licensed Center', '{}', 'test'
+      FROM generate_series(910041, 910001, -1) AS n`);
+    const opts = { query: "Paging Fixture", limit: 40 };
+    const first = await searchFacilities(client, opts);
+    const last = await searchFacilities(client, { ...opts, offset: 40 });
+    assert.equal(first.length, 40);
+    assert.equal(first[39].operation_id, "910040");
+    assert.deepEqual(
+      last.map((op) => op.operation_id),
+      ["910041"],
+    );
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
+const alertEnv = {
+  ENABLE_SMS: "true",
+  CLERK_SECRET_KEY: "sk_test_mock",
+  CLERK_PUBLISHABLE_KEY: "pk_test_mock",
+  CLERK_SIGN_IN_URL: "https://accounts.example.com/sign-in",
+  PUBLIC_BASE_URL: "https://test.example.com",
+  RESEND_API_KEY: "test",
+  ALERTS_FROM: "sender@example.com",
+  TOKEN_SECRET: "test-token",
+  STRIPE_SECRET_KEY: "sk_test_dummy",
+  STRIPE_WEBHOOK_SECRET: "whsec_dummy",
+  STRIPE_PRICE_ID: "price_test",
+  TWILIO_ACCOUNT_SID: "ACdemo",
+  TWILIO_MESSAGING_SERVICE_SID: "MGdemo",
+  TWILIO_AUTH_TOKEN: "demo",
+  TWILIO_VERIFY_SERVICE_SID: "VAdemo",
+};
+async function resetAlertData() {
+  await db().query(`DELETE FROM email_log; DELETE FROM subscriptions; DELETE FROM subscribers;
+    DELETE FROM pending_subscriptions; DELETE FROM diff_events`);
+  for (let n = 1; n <= 7; n++) await seedFacility(String(810000 + n));
+}
+
+const event = async (number: string, key: string) =>
+  db().query(
+    `INSERT INTO diff_events
+  (event_type,operation_number,source_key,content_hash,payload)
+  VALUES ('new_violation',$1,$2,'test','{}')`,
+    [number, key],
+  );
+
+dbTest("Clerk accounts serialize the free spot and never add a sixth daycare", async () => {
+  await resetAlertData();
+  const { id } = (await accountFor(db(), { userId: "user_parent", email: "parent@example.com" }))!;
+  const attempts = await Promise.all(
+    ["810001", "810002"].map((num) => transaction(db(), (c) => follow(c, id, num))),
+  );
+  assert.deepEqual(attempts.sort(), ["added", "upgrade"]);
+  assert.equal((await db().query("SELECT * FROM subscriptions")).rowCount, 1);
+  await db().query("UPDATE subscribers SET paid_until=now()+interval '1 month'");
+  const add = (num: string) => transaction(db(), (c) => follow(c, id, num));
+  const outcomes = await Promise.all(Array.from({ length: 7 }, (_, i) => add(String(810001 + i))));
+  assert.equal(outcomes.filter((o) => o === "added").length, 4);
+  assert.equal(outcomes.filter((o) => o === "already").length, 1);
+  assert.equal(outcomes.filter((o) => o === "full").length, 2);
+  assert.equal((await db().query("SELECT * FROM subscriptions")).rowCount, 5);
+});
+
+dbTest("expired Plus pauses extras at delivery and failed texts keep the event for retry", async () => {
+  await resetAlertData();
+  const id = (
+    await db().query(`INSERT INTO subscribers (email,confirmed_at,paid_until,delivery,phone,sms_consent_at)
+    VALUES ('demo@example.com',now(),now()+interval '1 day','sms','+15125550123',now()) RETURNING id`)
+  ).rows[0].id;
+  for (const num of ["810001", "810002"]) await transaction(db(), (c) => follow(c, id, num));
+  await db().query("UPDATE subscribers SET paid_until=now()-interval '1 hour'");
+  await event("810002", "extra");
+  const sent: string[] = [];
+  const opts = {
+    db: db(),
+    env: alertEnv,
+    sendSms: async (to: string, body: string) => {
+      sent.push(body);
+    },
+    verify: async () => true,
+    sendEmail: async () => {
+      assert.fail("wrong channel");
+    },
+  };
+  assert.equal((await sendAlertDigest(opts)).sent, 0);
+  await event("810001", "free");
+  assert.equal(
+    (
+      await sendAlertDigest({
+        ...opts,
+        sendSms: async () => {
+          throw Error("temporary");
+        },
+      })
+    ).failed,
+    1,
+  );
+  assert.equal((await sendAlertDigest(opts)).sent, 1);
+  assert.match(sent[0], /New finding/);
+  assert.match(sent[0], /STOP/);
+  assert.equal((await sendAlertDigest(opts)).sent, 0);
+  await db().query("UPDATE subscribers SET paid_until=now()+interval '1 month'");
+  assert.equal((await sendAlertDigest(opts)).sent, 1);
+});
+
+dbTest("Google-linked dashboard, verified SMS, opt-out, signed checkout and cancellation", async () => {
+  await resetAlertData();
+  await db().query("UPDATE facilities SET city='AUSTIN',zipcode='78704' WHERE operation_number='810001'");
+  let signedIn = false;
+  let requests = 0;
+  let paid = false;
+  let count = 0;
+  const billing: Billing = {
+    createCustomer: async () => {
+      count++;
+      return "cus_demo";
+    },
+    current: async () => ({
+      until: paid ? Math.floor(Date.now() / 1000) + 3000 : 0,
+      hasSubscription: paid,
+    }),
+    checkout: async () => ({ id: "cs_1", url: "https://checkout.example.com/1" }),
+    portal: async () => "https://billing.example.com/",
+    eventCustomer: (raw, sig) => {
+      if (!Buffer.isBuffer(raw) || sig !== "test-signed") throw Error("signature");
+      return "cus_demo";
+    },
+  };
+  const sms = {
+    request: async () => {
+      requests++;
+      return "VEtest";
+    },
+    check: async (sid: string, code: string) =>
+      sid === "VEtest" && code === "123456" ? "+15125550123" : null,
+    send: async () => {
+      throw Error("no sends");
+    },
+  };
+  const app = createApp(alertEnv, {
+    db: db(),
+    billing,
+    sms,
+    auth: {
+      middleware: (_req, _res, next) => next(),
+      identity: async () => (signedIn ? { userId: "user_demo", email: "demo@example.com" } : null),
+      logout: async () => {
+        signedIn = false;
+      },
+    },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const cookie = "hs_session=" + "a".repeat(64);
+    const post = (path: string, fields: Record<string, string> = {}, origin = alertEnv.PUBLIC_BASE_URL) =>
+      fetch(base + path, {
+        method: "POST",
+        headers: { origin, cookie },
+        redirect: "manual",
+        body: new URLSearchParams(fields),
+      });
+    assert.equal((await post("/alerts/upgrade")).headers.get("location"), "/alerts");
+    assert.equal((await post("/alerts/login", { email: "demo@example.com" })).status, 404);
+    assert.equal((await post("/confirm", { token: "abc" })).status, 404);
+    signedIn = true;
+    const home = async () => (await fetch(base + "/alerts?q=78704", { headers: { cookie } })).text();
+    assert.match(await home(), /Seed Care/);
+    assert.equal(
+      (await post("/alerts/add", { number: "810001" }, "https://elsewhere.example")).status,
+      403,
+    );
+    assert.match((await post("/alerts/add", { number: "810001" })).headers.get("location")!, /added/);
+    assert.match((await post("/alerts/add", { number: "810002" })).headers.get("location")!, /upgrade/);
+    const phone = "(512) 555-0123";
+    await post("/alerts/phone", { phone });
+    assert.equal(requests, 0);
+    await post("/alerts/phone", { phone, consent: "yes" });
+    assert.equal(requests, 1);
+    await post("/alerts/verify", { code: "111111" });
+    assert.match(await home(), /Email to demo/);
+    await post("/alerts/verify", { code: "123456" });
+    assert.match(await home(), /Text messages to ••• 0123/);
+    await post("/alerts/both");
+    assert.match(await home(), /Email to demo@example.com and texts to/);
+    await post("/alerts/texts");
+    const params = {
+      AccountSid: "ACdemo",
+      MessagingServiceSid: "MGdemo",
+      From: "+15125550123",
+      OptOutType: "STOP",
+    };
+    const stop = (sig: string) =>
+      fetch(base + "/hooks/twilio", {
+        method: "POST",
+        headers: { "x-twilio-signature": sig },
+        body: new URLSearchParams(params),
+      });
+    assert.equal((await stop("bad")).status, 403);
+    const sig = twilio.getExpectedTwilioSignature(
+      "demo",
+      alertEnv.PUBLIC_BASE_URL + "/hooks/twilio",
+      params,
+    );
+    assert.equal((await stop(sig)).status, 200);
+    assert.match(await home(), /Alerts are paused/);
+    await post("/alerts/email");
+    assert.match(await home(), /Email to demo/);
+    const checkouts = await Promise.all([post("/alerts/upgrade"), post("/alerts/upgrade")]);
+    assert.equal(count, 1);
+    for (const response of checkouts)
+      assert.equal(response.headers.get("location"), "https://checkout.example.com/1");
+    const hook = (signature: string) =>
+      fetch(base + "/hooks/stripe", {
+        method: "POST",
+        headers: {
+          "stripe-signature": signature,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      });
+    assert.equal((await hook("bad")).status, 400);
+    assert.match(await home(), /1 of 1 spot/);
+    paid = true;
+    assert.equal((await hook("test-signed")).status, 200);
+    assert.equal((await hook("test-signed")).status, 200);
+    assert.match(await home(), /1 of 5 spots/);
+    assert.equal((await post("/alerts/upgrade")).headers.get("location"), "https://billing.example.com/");
+    assert.match((await post("/alerts/add", { number: "810002" })).headers.get("location")!, /added/);
+    paid = false;
+    await reconcile(db(), billing, "cus_demo");
+    assert.match(await home(), /Paused/);
+    await post("/alerts/remove", { number: "810001" });
+    assert.doesNotMatch(await home(), /Paused/);
+    await post("/alerts/logout");
+    assert.match(await home(), /Continue with Google/);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+dbTest("rejects incomplete related feeds and rolls back writes when a later table fails", async () => {
+  await db().query(
+    "DELETE FROM diff_events; DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities",
+  );
+  const run = (fetchImpl: ReturnType<typeof sodaFetch>) =>
+    refreshTexas({ fetchImpl, delayMs: 0, retries: 0, sendAlerts: false });
+  await run(sodaFetch({}));
+  const snapshot = async () =>
+    (
+      await db().query(`SELECT operation_name, last_seen,
+    (SELECT count(*) FROM diff_events) AS events FROM facilities ORDER BY operation_id`)
+    ).rows;
+  const original = await snapshot();
+  const changed = fixtures.page1.map((op: Record<string, unknown>) => ({
+    ...op,
+    operation_name: "Changed",
+  }));
+  const incomplete = sodaFetch({ operations: changed, deficiencies: fixtures.violations.slice(1) });
+  await assert.rejects(
+    run(async (url) =>
+      url.includes("tqgd-mf4x") && new URL(url).searchParams.has("$select")
+        ? sodaFetch({})(url)
+        : incomplete(url),
+    ),
+    /Incomplete/,
+  );
+  assert.deepEqual(await snapshot(), original);
+  await assert.rejects(run(incomplete), /count drop/);
+  const bad = { ...fixtures.violations[0], narrative: "invalid\u0000data" };
+  await assert.rejects(
+    run(sodaFetch({ operations: changed, deficiencies: [bad, fixtures.violations[1]] })),
+    /invalid|encoding|unsupported/i,
+  );
+  assert.deepEqual(await snapshot(), original);
+  await assert.rejects(refreshTexas({ city: "Austin", fetchImpl: sodaFetch({}), delayMs: 0 }), /isolated/);
+  await assert.rejects(run(sodaFetch({ operations: [fixtures.page1[0], fixtures.page1[0]] })), /duplicate/);
+  assert.deepEqual(await snapshot(), original);
+});
+
+dbTest("approved evidence replaces a single matching location and can be withdrawn", async () => {
+  const { replaceEvidence } = await import("../src/community.js");
+  await seedFacility("fixture-community");
+  const items = [1, 2, 3].map((n) => ({
+    sourceId: String(n),
+    contributorKey: String(n),
+    kind: "review",
+    stars: 4,
+    url: "https://example.org/reviews/" + n,
+    published: new Date(Date.now() - 86400000).toISOString(),
+  }));
+  const input = {
+    operationNumber: "fixture-community",
+    operationId: "op-fixture-community",
+    reuseApproved: true,
+    locationChecked: true,
+    items,
+  };
+  await assert.rejects(replaceEvidence(db(), { ...input, operationId: "elsewhere" }));
+  await assert.rejects(replaceEvidence(db(), { ...input, items: [...items, items[0]] }));
+  await assert.rejects(replaceEvidence(db(), { ...input, reuseApproved: false }));
+  await replaceEvidence(db(), input);
+  const count = async () =>
+    (
+      await db().query(
+        "SELECT jsonb_array_length(community) AS n FROM facilities WHERE operation_number='fixture-community'",
+      )
+    ).rows[0].n;
+  assert.equal(await count(), 3);
+  await replaceEvidence(db(), { ...input, items: [] });
+  assert.equal(await count(), 0);
+});
+
+dbTest(
+  "email plus text only deliver fresh violations and retry the failed channel independently",
+  async () => {
+    await resetAlertData();
+    const { id } = (await accountFor(db(), { userId: "user_both", email: "both@example.com" }))!;
+    await db().query("UPDATE subscribers SET phone='+15125550123',sms_consent_at=now(),delivery='both'");
+    await event("810001", "historical");
+    await transaction(db(), (c) => follow(c, id, "810001"));
+    await db().query(`INSERT INTO diff_events (event_type,operation_number,source_key,content_hash,payload)
+    VALUES ('new_inspection','810001','other','test','{}')`);
+    let emails = 0,
+      texts = 0;
+    const options = {
+      verify: async () => true,
+      env: alertEnv,
+      db: db(),
+      sendEmail: async () => {
+        emails++;
+      },
+      sendSms: async () => {
+        if (!texts++) throw Error("retry");
+      },
+    };
+    assert.equal((await sendAlertDigest(options)).sent, 0);
+    await event("810001", "fresh");
+    assert.equal((await sendAlertDigest({ ...options, verify: async () => false })).sent, 0);
+    assert.deepEqual([emails, texts], [0, 0]);
+    const first = await sendAlertDigest(options);
+    assert.equal(first.sent, 1);
+    assert.equal(first.failed, 1);
+    assert.equal((await sendAlertDigest(options)).sent, 1);
+    assert.equal((await sendAlertDigest(options)).sent, 0);
+    assert.deepEqual([emails, texts], [1, 2]);
+    const { stopTexts } = await import("../src/sms.js");
+    await stopTexts(db(), "+15125550123");
+    await event("810001", "after-stop");
+    assert.equal((await sendAlertDigest(options)).sent, 1);
+    assert.deepEqual([emails, texts], [2, 2]);
+  },
+);
+
+dbTest(
+  "scheduled imports skip unchanged publications, retry failed revisions and refresh at the daily boundary",
+  async () => {
+    await db().query(
+      "DELETE FROM diff_events; DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities",
+    );
+    const { dueForImport } = await import("../src/refresh.js");
+    const last = new Date("2026-12-26T11:05:00Z");
+    assert.equal(dueForImport(last, 1, null, new Date("2026-12-27T10:59:59Z")), false);
+    assert.equal(dueForImport(last, 1, null, new Date("2026-12-27T11:00:01Z")), true);
+    let version = 200;
+    const run = (fetchImpl = sodaFetch({})) =>
+      refreshTexas({
+        scheduled: true,
+        fetchImpl,
+        readRevision: async () => version,
+        delayMs: 0,
+        sendAlerts: false,
+        retries: 0,
+      });
+    assert.ok((await run()).runId);
+    assert.equal((await run()).reason, "unchanged");
+    version++;
+    await assert.rejects(
+      run(async () => {
+        throw Error("fixture offline");
+      }),
+    );
+    assert.ok((await run()).runId);
+    assert.equal((await run()).reason, "unchanged");
+  },
+);
+
+dbTest(
+  "email-only launch hides phone setup, blocks phone actions and respects existing preferences",
+  async () => {
+    await resetAlertData();
+    const { ENABLE_SMS, ...env } = alertEnv; // Even stray provider credentials can't enable texts.
+    const identity = { userId: "user_email", email: "email-only@example.org" };
+    const account = (await accountFor(db(), identity))!;
+    const app = createApp(env, {
+      db: db(),
+      auth: {
+        middleware: (_req, _res, next) => next(),
+        identity: async () => identity,
+        logout: async () => {},
+      },
+    });
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    try {
+      const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+      const forbidden = /verification code|phone|use text messages|text alerts|texts only|also send email/i;
+      for (const path of ["/alerts?notice=sms", "/alerts?notice=both", "/tx/810001"]) {
+        const res = await fetch(base + path);
+        assert.equal(res.status, 200);
+        assert.doesNotMatch(await res.text(), forbidden);
+      }
+      const post = (path: string) =>
+        fetch(base + path, {
+          method: "POST",
+          headers: { origin: env.PUBLIC_BASE_URL },
+          redirect: "manual",
+        });
+      for (const path of [
+        "/alerts/phone",
+        "/alerts/verify",
+        "/alerts/both",
+        "/alerts/texts",
+        "/hooks/twilio",
+      ]) {
+        assert.equal((await post(path)).status, 404);
+      }
+      await transaction(db(), (c) => follow(c, account.id, "810001"));
+      await event("810001", "new-mail");
+      let emails = 0,
+        texts = 0;
+      const send = () =>
+        sendAlertDigest({
+          env,
+          db: db(),
+          verify: async () => true,
+          sendEmail: async (msg) => {
+            assert.equal(msg.to, identity.email);
+            emails++;
+          },
+          sendSms: async () => {
+            texts++;
+          },
+        });
+      await db().query("UPDATE subscribers SET phone='+15125550123',sms_consent_at=now(),delivery='sms'");
+      assert.equal((await send()).sent, 0);
+      assert.match(await (await fetch(base + "/alerts")).text(), /Enable email alerts/);
+      await db().query("UPDATE subscribers SET delivery='paused'");
+      assert.equal((await send()).sent, 0);
+      await db().query("UPDATE subscribers SET delivery='both'");
+      assert.equal((await send()).sent, 1);
+      assert.equal((await send()).queued, 0);
+      assert.equal((await post("/alerts/email")).status, 303);
+      await event("810001", "new-mail-next");
+      assert.equal((await send()).sent, 1);
+      assert.deepEqual([emails, texts], [2, 0]);
+      const { signInPage } = await import("../src/alertPages.js");
+      const html = signInPage({ ...env, ENABLE_SMS: "false" }, "810001");
+      assert.match(html, /verified Google email/);
+      assert.match(html, /four more daycares for five total/);
+      assert.doesNotMatch(html, forbidden);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+);
+
+dbTest(
+  "an uncertain email retry reuses the event key and escapes state-supplied descriptions",
+  async () => {
+    await resetAlertData();
+    const account = (await accountFor(db(), { userId: "user_retry", email: "retry@example.org" }))!;
+    await transaction(db(), (c) => follow(c, account.id, "810001"));
+    await event("810001", "send-1");
+    await db().query("UPDATE diff_events SET payload=$1", [
+      JSON.stringify({ standard_number_description: "<example>" }),
+    ]);
+    const keys: string[] = [];
+    const send = () =>
+      sendAlertDigest({
+        db: db(),
+        env: { ...alertEnv, ENABLE_SMS: "false" },
+        verify: async () => true,
+        sendEmail: async (msg) => {
+          keys.push(msg.idempotencyKey);
+          if (keys.length === 1) throw Error("timeout");
+          if (keys.length === 2) assert.match(msg.html, /&lt;example&gt;/);
+        },
+      });
+    assert.equal((await send()).failed, 1);
+    assert.equal((await send()).sent, 1);
+    await event("810001", "send-2");
+    assert.equal((await send()).sent, 1);
+    assert.equal(keys[0], keys[1]);
+    assert.notEqual(keys[0], keys[2]);
+  },
+);

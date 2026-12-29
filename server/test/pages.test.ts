@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { dashboard } from "../src/alertPages.js";
 import { renderFacilityPage, renderHome } from "../src/pages.js";
 import type { FacilityRow, InspectionRow, ViolationRow } from "../src/queries.js";
 
@@ -56,9 +57,9 @@ const severe: ViolationRow = {
   raw: { standard_risk_level: "High" },
 };
 
-test("home cards put Learn more after the violation summary and use singular grammar", () => {
+test("home cards put View record after the violation summary and use singular grammar", () => {
   const html = renderHome({
-    q: "Example",
+    env:{}, q: "Example",
     rows: [
       {
         facility: facility({
@@ -96,7 +97,7 @@ test("home cards put Learn more after the violation summary and use singular gra
   assert.equal(html.includes("1 severe violations"), false);
   const driverAt = html.indexOf("grade-driver");
   const learnAt = html.indexOf('class="learn"');
-  assert.ok(driverAt >= 0 && learnAt > driverAt, "Learn more follows the driver line in DOM order");
+  assert.ok(driverAt >= 0 && learnAt > driverAt, "View record follows the driver line in DOM order");
 });
 
 test("facility page lists Findings above Inspections with a SEVERE stamp pill", () => {
@@ -132,5 +133,135 @@ test("facility page still appends ZIP when the address does not include it", () 
     inspections: [],
     violations: [],
   });
-  assert.match(html, /123 Main St · 78704/);
+  assert.match(html, /123 Main St, 78704/);
+});
+
+test("empty searches explain coverage and escape the search text", () => {
+  const empty = renderHome({ q: '<script>"', rows: [] });
+  assert.match(empty, /No Texas matches for “&lt;script&gt;&quot;”/);
+  assert.match(empty, /cover Texas only/);
+  assert.match(empty, /Search the official Texas directory/);
+  assert.doesNotMatch(empty, /<script>|rel="next"|Showing /);
+  const expired = renderHome({ q: "A & B", rows: [], page: 3, offset: 80 });
+  assert.match(expired, /href="\/\?q=A\+%26\+B">Back to the first page/);
+  assert.doesNotMatch(expired, /No Texas matches|Showing /);
+});
+
+test("result navigation and facility breadcrumbs preserve a search safely", () => {
+  const row = { facility: facility(), inspections: [], violations: [] };
+  const context = { q: "A & B+?", page: 2 };
+  const html = renderHome({ ...context, rows: [row], offset: 40, hasNext: true });
+  assert.ok(html.includes('rel="prev" href="/?q=A+%26+B%2B%3F"'));
+  assert.ok(html.includes('rel="next" href="/?q=A+%26+B%2B%3F&amp;page=3"'));
+  assert.ok(html.includes('href="/tx/112236?q=A+%26+B%2B%3F&amp;page=2"'));
+  const detail = renderFacilityPage({ ...context, ...row });
+  assert.ok(detail.includes('href="/?q=A+%26+B%2B%3F&amp;page=2">Back to results'));
+  const initial = renderHome({ q: "", rows: [row] });
+  assert.match(initial, /Austin, 1 match</);
+  assert.match(initial, /How we grade/);
+  assert.match(initial, /grade-tile/);
+  assert.doesNotMatch(initial, /rel="next"|rel="prev"/);
+});
+
+test("neither page awards an A without a recent inspection", () => {
+  const record = {
+    env:{}, facility: facility(), violations: [],
+    inspections: [{ ...inspection, activity_type: "INVESTIGATION" }],
+  };
+  for (const html of [renderHome({ env:record.env, q: "", rows: [record] }), renderFacilityPage(record)]) {
+    assert.match(html, /No dated inspection in the last 24 months/);
+    assert.doesNotMatch(html, /No severe in 24 months|Last inspection |g-A"/);
+  }
+  const dated = { ...record, inspections: [{ ...inspection, activity_date: new Date(Date.now()-86400000).toISOString(), raw: {activity_type:"INSPECTION",activity_date:new Date(Date.now()-86400000).toISOString()} }] };
+  for (const html of [renderHome({ env:{}, q: "", rows: [dated] }), renderFacilityPage(dated)]) {
+    assert.match(html, /Last inspection [A-Z]/);
+    assert.doesNotMatch(html, /No dated inspection/);
+  }
+});
+
+test("temporary closures override the operating flag, even if HHSC says Y",()=>{
+  const site = facility({temporarily_closed:"YES",raw:{operation_status:"Y",temporarily_closed:"YES"}});
+  const row = {facility:site,inspections:[],violations:[]};
+  for (const html of [renderHome({q:"",rows:[row]}),renderFacilityPage(row)]){
+    assert.match(html,/Temporarily closed/);
+    assert.doesNotMatch(html,/>Open<\/b>/);
+  }
+});
+
+test("a stale inspection or a high finding without an activity cannot earn an A",()=>{
+  const recent = new Date(Date.now()-86400000).toISOString();
+  const stale = new Date(Date.now()-800*86400000).toISOString();
+  for(const date of [recent,stale]){
+    const row = {facility:facility(),inspections:[{...inspection,activity_date:date,
+      raw:{activity_type:"INSPECTION",activity_date:date,activity_id:"a1"}}],
+      violations:date===recent?[{...severe,raw:{activity_id:"other",standard_risk_level:"High"}}]:[]};
+    assert.match(renderFacilityPage({...row,env:{}}),/Provisional grade/);
+    assert.doesNotMatch(renderHome({q:"",rows:[row]}),/g-A"/);
+  }
+});
+
+test("graded pages distinguish correction dates from verification",()=>{
+  const html=renderFacilityPage({facility:facility(),inspections:[inspection],violations:[severe]});
+  assert.match(html,/grade-tile/);
+  assert.match(html,/State risk level High/);
+  assert.match(html,/Verification date not listed/);
+});
+
+test("unscored daycares show a placeholder in search and explain unavailable sources", () => {
+  const row = { facility: facility(), inspections: [], violations: [] };
+  const search = renderHome({ env: {}, q: "Example", rows: [row] });
+  assert.match(search, /aria-label="C is a placeholder"/);
+  const detail = renderFacilityPage({ ...row, env: {} });
+  assert.match(detail, /C is a placeholder/);
+  assert.match(detail, /No score/);
+  assert.equal(detail.match(/>Unavailable</g)?.length, 5);
+  assert.doesNotMatch(detail, /NaN|Infinity|0 out of 100/);
+});
+
+test("the alert dashboard offers a follow action only when there is room", () => {
+  const env = {
+    RESEND_API_KEY: "test", ALERTS_FROM: "test@example.org", TOKEN_SECRET: "test",
+    STRIPE_PRICE_ID: "test", STRIPE_WEBHOOK_SECRET: "test", STRIPE_SECRET_KEY: "test",
+  };
+  function show(paid: boolean, count: number) {
+    return dashboard({
+      env,
+      account: {
+        id: "user", email: "parent@example.org", paid, customer: paid,
+        delivery: "email", verifying: false, phone: null,
+      },
+      saved: Array.from({ length: count }, (_, i) => facility({ operation_number: String(i) })),
+      q: "Example", results: [facility()], page: 1, updates: [], notice: "",
+    });
+  }
+  const free = show(false, 1);
+  assert.match(free, /Add four more daycares for \$10\/month/);
+  assert.match(free, /upgrade to Plus/);
+  assert.doesNotMatch(free, /action="\/alerts\/add"|mobile number/i);
+  assert.match(show(true, 4), /action="\/alerts\/add"/);
+  const full = show(true, 5);
+  assert.match(full, /All spots are in use/);
+  assert.doesNotMatch(full, /action="\/alerts\/(add|upgrade)"/);
+});
+
+test("an inspection flagged before the finding arrives does not claim zero violations", () => {
+  const now = Date.now();
+  const row = {
+    facility: facility(),
+    inspections: [
+      { ...inspection, activity_id: "future", activity_date: new Date(now + 86400000).toISOString() },
+      { ...inspection, activity_date: new Date(now - 86400000).toISOString() },
+    ],
+    violations: [],
+  };
+  const home = renderHome({ q: "", rows: [row], env: {} });
+  const detail = renderFacilityPage({ ...row, env: {} });
+  for (const html of [home, detail]) {
+    assert.match(html, /A reported violation has no linked finding/);
+    assert.doesNotMatch(html, /0 violations in the last/);
+    assert.ok(html.includes("Last inspection " + new Date(now - 86400000).toLocaleDateString(
+      "en-US", { year: "numeric", month: "short", day: "numeric" },
+    )));
+  }
+  assert.match(detail, /future date/);
 });

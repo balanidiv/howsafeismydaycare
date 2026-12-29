@@ -1,23 +1,28 @@
-import fs from "node:fs";
+import {
+  registerAlerts,
+  registerHooks,
+  type AlertDeps,
+} from "./alertRoutes.js";
 import express from "express";
 import type pg from "pg";
 import {
-  alertsConfigured,
   assertAlertSecrets,
   MCP_RATE_MAX,
   MCP_RATE_WINDOW_MS,
   port,
-  SUBSCRIBE_IP_MAX,
-  SUBSCRIBE_IP_WINDOW_MS,
 } from "./config.js";
 import { closePool, getPool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { asyncHandler, errorMiddleware } from "./http.js";
 import { handleMcpPost } from "./mcp.js";
-import { llmsTxt, robotsTxt } from "./html.js";
-import { subscribeNoticeCode } from "./notices.js";
-import { renderAbout, renderConfirmPage, renderFacilityPage, renderHome, renderSimple } from "./pages.js";
-import { stylesCssPath } from "./paths.js";
+import { escapeHtml, layout, llmsTxt, robotsTxt } from "./html.js";
+import {
+  renderAbout,
+  renderFacilityPage,
+  renderHome,
+  renderSimple,
+} from "./pages.js";
+import { applicationStyles } from "./paths.js";
 import {
   getFacilityByNumber,
   listFacilityNumbers,
@@ -29,26 +34,32 @@ import {
 } from "./queries.js";
 import { clientIp, createRateLimiter } from "./rateLimit.js";
 import { buildSitemapIndex } from "./sitemap.js";
-import { confirmSubscribe, lookupPendingConfirm, startSubscribe, unsubscribeByToken } from "./alerts.js";
+import {
+  unsubscribeByToken,
+} from "./alerts.js";
+
+function searchContext(query: express.Request["query"]) {
+  const q = typeof query.q === "string" ? query.q.trim() : "";
+  const page =
+    typeof query.page === "string" && /^[1-9]\d{0,5}$/.test(query.page) ? Number(query.page) : 1;
+  return { q, page };
+}
 
 export function createApp(
   env: NodeJS.ProcessEnv = process.env,
-  deps: { db?: pg.Pool } = {}
+  deps: AlertDeps & { db?: pg.Pool } = {}
 ) {
   assertAlertSecrets(env);
   const app = express();
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
+  const db = () => deps.db || getPool(env);
+  registerHooks(app, { env, db, deps });
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false }));
 
-  const db = () => deps.db || getPool(env);
   const limiter = createRateLimiter({ windowMs: MCP_RATE_WINDOW_MS, max: MCP_RATE_MAX });
-  const subscribeIp = createRateLimiter({
-    windowMs: SUBSCRIBE_IP_WINDOW_MS,
-    max: SUBSCRIBE_IP_MAX,
-  });
-
+  registerAlerts(app, { env, db, deps });
   app.get(
     "/health",
     asyncHandler(async (_req, res) => {
@@ -61,9 +72,20 @@ export function createApp(
     })
   );
 
+  // Keep /health for container boot. /ready measures actual statewide data freshness.
+  app.get("/ready", asyncHandler(async (_req, res) => {
+    const result = await db().query(`SELECT finished_at, facilities_seen, inspections_seen, violations_seen,
+      finished_at > now() - interval '36 hours' AS fresh
+      FROM refresh_runs WHERE full_snapshot AND status='ok' ORDER BY finished_at DESC LIMIT 1`);
+    const snapshot = result.rows[0];
+    const ready = Boolean(snapshot?.fresh && snapshot.facilities_seen && snapshot.inspections_seen && snapshot.violations_seen);
+    res.status(ready ? 200 : 503).set("Cache-Control", "no-store").json({ ready, snapshot: snapshot ?? null });
+  }));
+
+  const stylesheet = applicationStyles();
   app.get("/styles.css", (_req, res) => {
     res.type("text/css");
-    res.send(fs.readFileSync(stylesCssPath(), "utf8"));
+    res.send(stylesheet);
   });
 
   app.get("/robots.txt", (_req, res) => {
@@ -102,14 +124,18 @@ export function createApp(
   );
 
   app.get("/about", (_req, res) => {
-    res.type("html").send(renderAbout());
+    res.type("html").send(renderAbout(env));
   });
 
   app.get(
     "/",
     asyncHandler(async (req, res) => {
-      const q = String(req.query.q || "");
-      const rows = await searchFacilities(db(), { query: q, limit: 40 });
+      const { q, page } = searchContext(req.query);
+      const pageSize = 40;
+      const offset = (page - 1) * pageSize;
+      // Fetch one extra result without loading its inspection history.
+      const matches = await searchFacilities(db(), { query: q, limit: pageSize + 1, offset });
+      const rows = matches.slice(0, pageSize);
       const ids = rows.map((r) => r.operation_id);
       const [inspections, violations] = await Promise.all([
         listInspectionsForOps(db(), ids),
@@ -120,6 +146,9 @@ export function createApp(
       res.type("html").send(
         renderHome({
           q,
+          page,
+          offset,
+          hasNext: matches.length > pageSize,
           env,
           rows: rows.map((facility) => ({
             facility,
@@ -146,89 +175,46 @@ export function createApp(
         listInspections(db(), facility.operation_id),
         listViolations(db(), facility.operation_id),
       ]);
-      res.type("html").send(
-        renderFacilityPage({
-          facility,
-          inspections,
-          violations,
-          notice: String(req.query.notice || ""),
-          env,
-        })
-      );
-    })
-  );
-
-  app.post(
-    "/tx/:operation_number/subscribe",
-    asyncHandler(async (req, res) => {
-      if (!alertsConfigured(env)) {
-        res
-          .status(404)
-          .type("html")
-          .send(renderSimple("Alerts coming soon", "Email alerts are not enabled on this instance."));
-        return;
-      }
-      const ip = clientIp(req);
-      const limited = subscribeIp.check(ip);
-      if (!limited.ok) {
-        res.redirect(
-          `/tx/${encodeURIComponent(req.params.operation_number)}?notice=rate_limited`
+      res
+        .set("Cache-Control", "private, no-store")
+        .type("html")
+        .send(
+          renderFacilityPage({
+            ...searchContext(req.query),
+            facility,
+            inspections,
+            violations,
+            env,
+          })
         );
-        return;
-      }
-      const result = await startSubscribe({
-        email: String(req.body.email || ""),
-        operationNumber: req.params.operation_number,
-        env,
-        db: db(),
-      });
-      const code = result.ok ? "confirm_sent" : subscribeNoticeCode(result.reason);
-      res.redirect(`/tx/${encodeURIComponent(req.params.operation_number)}?notice=${encodeURIComponent(code)}`);
-    })
-  );
-
-  app.get(
-    "/confirm",
-    asyncHandler(async (req, res) => {
-      const token = String(req.query.token || "");
-      const pending = await lookupPendingConfirm(token, db());
-      res.type("html").send(
-        renderConfirmPage({
-          token,
-          valid: pending.ok,
-          operationNumber: pending.operationNumber,
-        })
-      );
-    })
-  );
-
-  app.post(
-    "/confirm",
-    asyncHandler(async (req, res) => {
-      const token = String(req.body?.token || req.query.token || "");
-      const result = await confirmSubscribe(token, db(), env);
-      res.type("html").send(
-        renderSimple(
-          result.ok ? "Subscription confirmed" : "Could not confirm",
-          result.ok
-            ? "You will get a digest when this file changes. Grade is ours, not the state's."
-            : "That confirmation link is invalid or expired."
-        )
-      );
     })
   );
 
   const unsub = asyncHandler(async (req, res) => {
     const token = String(req.query.token || req.body?.token || "");
     const result = await unsubscribeByToken(token, db());
-    res.type("html").send(
-      renderSimple(
-        result.ok ? "Unsubscribed" : "Unsubscribe link not found",
-        result.ok ? "You will not get further alert emails." : "That unsubscribe token was not recognized."
-      )
+    res
+      .type("html")
+      .send(
+        renderSimple(
+          result.ok ? "Unsubscribed" : "Unsubscribe link not found",
+          result.ok
+            ? "Daycare alerts have stopped. If you have Plus, sign in to manage billing separately."
+            : "That unsubscribe token was not recognized."
+        )
+      );
+  });
+  app.get("/unsubscribe", (req, res) => {
+    res.send(
+      layout({
+        title: "Stop daycare alerts",
+        env,
+        body: `<main class="wrap alert-hub">
+      <h1>Stop all daycare alerts?</h1><p>This removes all followed daycares. You can cancel Plus separately in <a href="/alerts">billing settings</a>.</p>
+      <form method="post"><input type="hidden" name="token" value="${escapeHtml(req.query.token)}"><button>Unsubscribe</button></form></main>`,
+      })
     );
   });
-  app.get("/unsubscribe", unsub);
   app.post("/unsubscribe", unsub);
 
   app.post(
@@ -250,10 +236,14 @@ export function createApp(
   );
 
   app.get("/mcp", (_req, res) => {
-    res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
+    res
+      .status(405)
+      .json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
   });
   app.delete("/mcp", (_req, res) => {
-    res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
+    res
+      .status(405)
+      .json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
   });
 
   app.use(errorMiddleware);

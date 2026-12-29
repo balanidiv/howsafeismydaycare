@@ -6,6 +6,7 @@ import type pg from "pg";
 import { getPool } from "./db.js";
 import {
   facilityRecord,
+  licenseStatus,
   getFacilityByNumber,
   listInspections,
   listRecentViolations,
@@ -16,6 +17,7 @@ import { parentRiskWord } from "./grade.js";
 
 export type McpDeps = {
   db: pg.Pool;
+
 };
 
 function jsonText(data: unknown) {
@@ -34,7 +36,7 @@ export async function handleSearchFacilities(
     city: f.city,
     zip: String(f.zipcode || "").slice(0, 5),
     type: f.operation_type,
-    license_status: f.operation_status === "Y" ? "Open" : "Inactive",
+    license_status: licenseStatus(f),
   }));
 }
 
@@ -46,6 +48,7 @@ export async function handleGetFacilityRecord(db: pg.Pool, operation_number: str
     listViolations(db, facility.operation_id),
   ]);
   const rec = facilityRecord(facility, inspections, violations);
+
   const last = rec.last_inspection;
   return {
     ...rec,
@@ -73,7 +76,7 @@ export async function handleGetFacilityRecord(db: pg.Pool, operation_number: str
       corrected_date: d.corrected_date,
       date_correction_verified: d.date_correction_verified,
     })),
-    note: "Grade is ours, not the state's.",
+    note: "Grade is ours, not the state's. See /about for weights.",
   };
 }
 
@@ -98,7 +101,7 @@ export async function handleListRecentViolations(
 export function createMcpServer(deps: McpDeps): McpServer {
   const server = new McpServer(
     { name: "howsafeismydaycare", version: "0.1.0" },
-    { instructions: "Texas HHSC child-care records. Read-only. Grades are ours, not the state's." }
+    { instructions: "Texas HHSC child-care records. Read-only. Verify status with Texas HHSC." }
   );
 
   server.registerTool(
@@ -118,7 +121,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
   server.registerTool(
     "get_facility_record",
     {
-      description: "License, inspections, findings, our grade, and the official HHSC URL for one operation_number.",
+      description: "License, inspections, findings, and the official HHSC URL for one operation_number.",
       inputSchema: {
         operation_number: z.string().describe("Texas HHSC operation_number"),
       },

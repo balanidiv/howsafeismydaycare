@@ -1,0 +1,235 @@
+import { FREE, PLUS, SMS_CONSENT, billingConfigured, smsConfigured } from "./config.js";
+import { escapeHtml as esc, layout } from "./html.js";
+import type { FacilityRow } from "./queries.js";
+
+export type Account = {
+  id: string;
+  email: string;
+  paid: boolean;
+  customer: boolean;
+  delivery: "sms" | "email" | "both" | "paused";
+  verifying: boolean;
+  phone: string | null;
+};
+export type Saved = { operation_number: string; operation_name: string | null; city: string | null };
+export type Update = { name: string; number: string; label: string; date: string };
+
+const messages: Record<string, string> = {
+  added: "Daycare added to your list.",
+  already: "This daycare is already on your list.",
+  removed: "Daycare removed.",
+  upgrade: "Your free spot is in use. Remove a daycare or upgrade to follow more.",
+  full: "All five spots are in use. Remove a daycare to make room.",
+  unavailable: "This daycare is no longer available.",
+  code: "Check your phone for a verification code.",
+  invalid: "That code did not work. Check the number and try again.",
+  limited: "Too many attempts. Please try again later.",
+  consent: "Enter a valid US mobile number and check the consent box.",
+  sms: "Phone verified. Updates will go to your phone.",
+  email: "Updates will go to your email.",
+  both: "You’ll get both email and text alerts.",
+  returned: "Checking your subscription. Refresh this page if your plan hasn’t updated yet.",
+  failed: "We couldn’t complete that request. Please try again later.",
+};
+function banner(code: string, env: NodeJS.ProcessEnv) {
+  if (code === "upgrade" && !billingConfigured(env)) {
+    return '<p class="alert-banner" role="status">Remove a daycare to make room on your list.</p>';
+  }
+  if (!smsConfigured(env) && ["code", "invalid", "consent", "sms", "both"].includes(code)) return "";
+  return Object.hasOwn(messages, code) ? `<p class="alert-banner" role="status">${messages[code]}</p>` : "";
+}
+function form(action: string, label: string, fields = "", quiet = false, daycare = "") {
+  const name = daycare ? ` aria-label="${label} ${esc(daycare)}"` : "";
+  return `<form method="post" action="/alerts/${action}">${fields}<button${quiet ? ' class="quiet"' : ""}${name}>${label}</button></form>`;
+}
+
+export function signInPage(env: NodeJS.ProcessEnv, q: string) {
+  const portal = new URL(env.CLERK_SIGN_IN_URL!);
+  const destination = new URL("/alerts", env.PUBLIC_BASE_URL!);
+  if (q) destination.searchParams.set("q", q);
+  portal.searchParams.set("redirect_url", destination.toString());
+  return layout({
+    title: "Daycare violation alerts | HowSafe",
+    env,
+    alertsPage: true,
+    body: `<main class="wrap alert-hub">
+      <h1>Daycare violation alerts</h1>
+      <p class="alert-lead">${smsConfigured(env) ? "Choose email, text messages or both for new violations at your daycare." : "When Texas reports a new violation at your daycare, we’ll send the details to your verified Google email."}</p>
+      <section class="alert-panel signup">
+        <h2>Follow one daycare free</h2>
+        <p>${q ? "After signing in, select Follow next to your daycare." : "Sign in and choose a Texas daycare."} No credit card needed.</p>
+        <a class="clerk-login" href="${esc(portal.toString())}">Continue with Google</a>
+      </section>
+      ${billingConfigured(env) ? '<section class="alert-panel"><h2>SafeDaycares Plus</h2><p>Add four more daycares for five total. The $10/month subscription renews until you cancel.</p></section>' : ""}
+      <p class="alert-note">We check Texas records for new violations every 15 minutes and update the full directory daily.</p>
+    </main>`,
+  });
+}
+
+function delivery(account: Account, env: NodeJS.ProcessEnv) {
+  if (!smsConfigured(env)) {
+    const active = account.delivery === "email" || account.delivery === "both";
+    if (active) return `<p class="alert-note" id="delivery">Email to ${esc(account.email)}</p>`;
+    return `<section id="delivery" class="alert-panel">
+      <h2>Alerts are paused</h2>
+      <p>Enable email alerts to send new violations to ${esc(account.email)}.</p>
+      ${form("email", "Enable email alerts")}</section>`;
+  }
+  const both = account.delivery === "both";
+  const text = both || account.delivery === "sms";
+  const paused = account.delivery === "paused";
+  const status = paused
+    ? "Texts stopped. Alerts are paused."
+    : text
+      ? (both ? "Email to " + esc(account.email) + " and texts to " : "Text messages to ") +
+        "••• " +
+        esc(account.phone?.slice(-4))
+      : "Email to " + esc(account.email);
+  const verify = account.verifying
+    ? form(
+        "verify",
+        "Verify and use texts",
+        '<label>Verification code<input inputmode="numeric" name="code" autocomplete="one-time-code" pattern="[0-9]{4,10}" required></label>',
+      )
+    : "";
+  return `<section id="delivery" class="alert-panel"><h2>Alert delivery</h2>
+    <p>${status}</p>
+    ${text && smsConfigured(env) ? form(both ? "texts" : "both", both ? "Texts only" : "Also send email", "", true) : ""}
+    ${paused || text ? form("email", "Email only", "", true) : ""}
+    ${
+      smsConfigured(env)
+        ? `${verify}
+    <details ${paused && !verify ? "open" : ""}><summary>${text ? "Change mobile number" : "Use text messages"}</summary>
+      ${form(
+        "phone",
+        "Send verification code",
+        `<label>US mobile number<input type="tel" autocomplete="tel" name="phone" placeholder="(512) 555-0123" required></label>
+        <label class="consent"><input type="checkbox" name="consent" value="yes" required><span>${SMS_CONSENT}</span></label>`,
+      )}
+      <small>We’ll send one verification code. If you previously replied STOP, reply START to the original number before you verify again.</small>
+    </details>`
+        : ""
+    }
+  </section>`;
+}
+
+export function dashboard(opts: {
+  env: NodeJS.ProcessEnv;
+  account: Account;
+  saved: Saved[];
+  results: FacilityRow[];
+  q: string;
+  page: number;
+  notice: string;
+  updates: Update[];
+}) {
+  const { env, account, saved, results, q, page, notice, updates } = opts;
+  const max = account.paid ? PLUS : FREE;
+  const billing = billingConfigured(env);
+  const active = Math.min(saved.length, max);
+  const full = saved.length >= max;
+  const canUpgrade = billing && !account.paid;
+
+  function row(r: Saved & Partial<Pick<FacilityRow, "address_line" | "location_address">>, index?: number) {
+    const selected = index !== undefined;
+    const number = r.operation_number;
+    const name = r.operation_name || `Daycare #${number}`;
+    const description = r.operation_name ? `${name}, operation ${number}` : name;
+    const field = `<input type="hidden" name="number" value="${esc(number)}"><input type="hidden" name="q" value="${esc(q)}"><input type="hidden" name="page" value="${page}">`;
+    const position = selected ? index : saved.findIndex((item) => item.operation_number === number);
+    const paused = position >= max;
+    let action = "";
+    if (selected) action = form("remove", "Remove", field, true, description);
+    else if (position >= 0) action = `<strong>${paused ? "Paused" : "Following"}</strong>`;
+    else if (!full) action = form("add", "Follow", field, false, description);
+
+    const status =
+      selected && saved.length > FREE
+        ? `<span>${paused ? "Paused" : index === 0 ? "Free spot" : "Plus"}</span>`
+        : "";
+    const address = r.location_address || [r.address_line, r.city].filter(Boolean).join(", ");
+    return `<li><div><a href="/tx/${encodeURIComponent(number)}">${esc(name)}</a>
+      <small><span>${esc(address || "Texas")}</span><span>Operation #${esc(number)}</span>${status}</small></div>
+      ${action}</li>`;
+  }
+
+  const pager = (n: number) => `/alerts?q=${encodeURIComponent(q)}&amp;page=${n}#find`;
+  const empty =
+    page > 1
+      ? `<p>No more results. <a href="${pager(1)}">Back to the first page</a></p>`
+      : "<p>No matches. Try a different name, Texas city or ZIP code.</p>";
+  const needsRoom =
+    full &&
+    results.slice(0, 10).some((r) => !saved.some((item) => item.operation_number === r.operation_number));
+  const search = `<section class="alert-panel" id="find">
+    <h2>${saved.length ? "Find another daycare" : "Find your first daycare"}</h2>
+    <form class="alert-search" action="/alerts#find" role="search">
+      <label>Daycare name, Texas city or ZIP code<input name="q" type="search" value="${esc(q)}" maxlength="150" required></label>
+      <button>Search</button>
+    </form>
+    ${q && needsRoom ? `<p>All spots are in use. <a href="#following">Remove a daycare</a>${canUpgrade ? ' or <a href="#plan">upgrade to Plus</a>' : ""} to follow another.</p>` : ""}
+    ${
+      q
+        ? results.length
+          ? `<ul>${results
+              .slice(0, 10)
+              .map((r) => row(r))
+              .join("")}</ul>`
+          : empty
+        : ""
+    }
+    ${
+      q && (page > 1 || results.length > 10)
+        ? `<nav class="alert-title" aria-label="Search pages">
+      ${page > 1 ? `<a rel="prev" href="${pager(page - 1)}">Previous</a>` : ""}
+      ${results.length > 10 ? `<a rel="next" href="${pager(page + 1)}">Next</a>` : ""}
+    </nav>`
+        : ""
+    }
+  </section>`;
+  const following = saved.length
+    ? `<section class="alert-panel" id="following">
+    <div class="alert-title"><h2>Daycares you follow</h2><span>${active} of ${max} ${max === 1 ? "spot" : "spots"} used</span></div>
+    <ul>${saved.map((r, i) => row(r, i)).join("")}</ul>
+    ${saved.length > FREE ? "<small>The first daycare stays free. If Plus ends, the others pause. Remove the first to move the next one into your free spot.</small>" : ""}
+  </section>`
+    : "";
+  const plan = billing
+    ? `<section class="alert-panel" id="plan">
+    <h2>SafeDaycares Plus</h2>
+    ${
+      canUpgrade
+        ? `<p>Add four more daycares for $10/month. Renews each month until you cancel.</p>${form("upgrade", "Upgrade with Stripe", "", true)}`
+        : "<p>Follow up to five daycares for $10/month.</p>"
+    }
+    ${account.customer ? form("billing", account.paid ? "Manage billing or cancel Plus" : "Manage billing", "", true) : ""}
+    ${account.paid ? "<small>Removing daycares won’t cancel your subscription.</small>" : ""}
+  </section>`
+    : "";
+  const history = updates.length
+    ? `<section class="alert-panel">
+    <h2>Recent violations</h2>
+    <ul>${updates
+      .map(
+        (u) => `<li><div><a href="/tx/${encodeURIComponent(u.number)}">${esc(u.name)}</a>
+      <small>${esc(u.label)}</small><small>Found ${esc(u.date)}</small></div></li>`,
+      )
+      .join("")}</ul>
+  </section>`
+    : "";
+  return layout({
+    title: "My daycare alerts | HowSafe",
+    env,
+    alertsPage: true,
+    body: `<main class="wrap alert-hub">
+      <div class="alert-title"><h1>My daycare alerts</h1>${form("logout", "Sign out", "", true)}</div>
+      ${banner(notice === "returned" && account.paid ? "" : notice, env)}
+      ${delivery(account, env)}
+      ${!saved.length && !account.paid ? "<p>Follow one daycare free.</p>" : ""}
+      ${following}
+      ${search}
+      ${plan}
+      ${history}
+    </main>`,
+  });
+}

@@ -5,8 +5,8 @@
     "dockerfilePath": "server/Dockerfile"
   },
   "deploy": {
-    "startCommand": "node dist/refresh.js",
-    "cronSchedule": "0 11 * * *",
+    "startCommand": "node dist/refresh.js --scheduled",
+    "cronSchedule": "*/15 * * * *",
     "restartPolicyType": "ON_FAILURE"
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { gradeFacility, gradeOf, isScarDriver, parentRiskWord } from "../src/grade.js";
+import { gradeFacility, isScarDriver, parentRiskWord } from "../src/grade.js";
 
 const require = createRequire(import.meta.url);
 const g = require("../../grade.js");
@@ -44,40 +44,43 @@ function viaAdapter(op: unknown, defs: unknown[], acts: unknown[]) {
   return gradeFacility(
     { raw: op },
     acts.map((a) => ({ raw: a })),
-    defs.map((d) => ({ raw: d }))
+    defs.map((d) => ({ raw: d })),
   );
 }
 
-test("adapter matches grade.js on clean, open High, closed, and corrected High fixtures", () => {
-  const cases: Array<{ name: string; op: unknown; defs: unknown[]; acts: unknown[] }> = [
-    { name: "clean", op: open, defs: [], acts: [act("clean-1", 30, "INSPECTION", "N")] },
-    {
-      name: "open High",
-      op: open,
-      defs: [def({ id: "h1", level: "High", desc: "746.3707 - Smoking, cigarettes, tobacco" })],
-      acts: [act("h1", 20, "INSPECTION", "Y"), act("clean-1", 30, "INSPECTION", "N")],
-    },
-    { name: "closed", op: closed, defs: [], acts: [act("clean-1", 30)] },
-    {
-      name: "one corrected High",
-      op: open,
-      defs: [def({ id: "one", level: "High", corr: daysAgoFromNow(5), ver: daysAgoFromNow(4), at: "Y" })],
-      acts: [act("one", 10, "INSPECTION", "N")],
-    },
-  ];
-  for (const c of cases) {
-    const direct = g.gradeOf(c.op, c.defs, c.acts);
-    const wrapped = viaAdapter(c.op, c.defs, c.acts);
-    assert.equal(wrapped.grade.letter, direct.letter, c.name + " letter");
-    assert.equal(wrapped.grade.score, direct.score, c.name + " score");
-    assert.equal(wrapped.grade.uncorrectedHigh, direct.uncorrectedHigh, c.name + " uncorrectedHigh");
-    assert.equal(wrapped.driver, g.gradeDriver(direct, c.defs, c.acts), c.name + " driver");
-    assert.equal(gradeOf(c.op, c.defs, c.acts).letter, direct.letter, c.name + " re-export");
-  }
+test("unscored locations get a clearly provisional letter and high findings cannot be washed out", () => {
+  const missing = gradeFacility({}, [], []).grade;
+  assert.equal(missing.letter, "C");
+  assert.equal(missing.provisional, true);
+  assert.equal(missing.score, null);
+  const high = def({ id: "1" });
+  const acts = [act("1", 2), act("2", 3), act("3", 4), act("4", 5)];
+  assert.equal(gradeFacility({}, acts, [high]).grade.letter, "F");
+  const corrected = gradeFacility({}, acts, [{ ...high, corrected_date: daysAgoFromNow(1) }]).grade;
+  assert.ok(corrected.score! <= 89);
+  assert.equal(corrected.uncorrectedHigh, false);
+  assert.equal(gradeFacility({}, acts, [def({ id: "unknown" })]).grade.score, 79);
+  assert.equal(gradeFacility({}, [act("1", 800)], []).grade.score, null);
+});
+
+test("weights and evidence thresholds affect the actual score", () => {
+  const a = [act("1", 2)];
+  const review = { kind: "review", published: daysAgoFromNow(1), stars: 1 };
+  const reddit = { kind: "reddit", published: daysAgoFromNow(2), sentiment: "negative" };
+  const score = (community: unknown[]) => gradeFacility({ community }, a, []).grade;
+  assert.equal(score([review, review, reddit]).coverage, 80);
+  assert.equal(score([review, review, review]).score, 84);
+  const result = score([review, review, review, reddit, reddit, reddit]);
+  assert.equal(result.score, 80);
+  assert.equal(result.coverage, 100);
+  assert.equal(result.provisional, false);
+  assert.equal(score(Array(3).fill({ ...review, published: daysAgoFromNow(731) })).coverage, 80);
 });
 
 test("card driver uses singular violation for a count of one", () => {
-  const defs = [def({ id: "one", level: "High", corr: daysAgoFromNow(5), ver: daysAgoFromNow(4), at: "Y" })];
+  const defs = [
+    def({ id: "one", level: "High", corr: daysAgoFromNow(5), ver: daysAgoFromNow(4), at: "Y" }),
+  ];
   const acts = [act("one", 10, "INSPECTION", "N")];
   const { driver } = viaAdapter(open, defs, acts);
   assert.equal(driver, "1 severe violation in the last 24 months");

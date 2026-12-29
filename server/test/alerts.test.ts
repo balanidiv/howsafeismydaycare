@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { alertsConfigured, assertAlertSecrets } from "../src/config.js";
 import { tokenSecret } from "../src/hash.js";
-import { digestEventLabel, sendAlertDigest, startSubscribe } from "../src/alerts.js";
+import { digestEventLabel, sendAlertDigest } from "../src/alerts.js";
 
 test("alertsConfigured is false unless RESEND_API_KEY, ALERTS_FROM, and TOKEN_SECRET are set", () => {
   assert.equal(alertsConfigured({}), false);
@@ -11,33 +11,36 @@ test("alertsConfigured is false unless RESEND_API_KEY, ALERTS_FROM, and TOKEN_SE
   assert.equal(alertsConfigured({ RESEND_API_KEY: "re_x", ALERTS_FROM: "alerts@example.com" }), false);
   assert.equal(
     alertsConfigured({ RESEND_API_KEY: "re_x", ALERTS_FROM: "alerts@example.com", TOKEN_SECRET: "s" }),
-    true
+    true,
   );
 });
 
 test("TOKEN_SECRET is required when alerts are configured", () => {
   assert.throws(
     () => assertAlertSecrets({ RESEND_API_KEY: "re_x", ALERTS_FROM: "alerts@example.com" }),
-    /TOKEN_SECRET/
+    /TOKEN_SECRET/,
   );
   assert.doesNotThrow(() =>
     assertAlertSecrets({
       RESEND_API_KEY: "re_x",
       ALERTS_FROM: "alerts@example.com",
       TOKEN_SECRET: "s",
-    })
+    }),
   );
   assert.doesNotThrow(() => assertAlertSecrets({}));
   assert.equal(tokenSecret({ TOKEN_SECRET: "only-this" }), "only-this");
   assert.throws(
     () => tokenSecret({ RESEND_API_KEY: "re_x", ALERTS_FROM: "a@b.c", DATABASE_URL: "postgres://x" }),
-    /TOKEN_SECRET/
+    /TOKEN_SECRET/,
   );
 });
 
 test("digestEventLabel uses parent-facing copy", () => {
   assert.equal(digestEventLabel("new_violation", { standard_risk_level: "High" }), "New severe finding");
-  assert.equal(digestEventLabel("new_violation", { standard_risk_level: "Medium" }), "New moderate finding");
+  assert.equal(
+    digestEventLabel("new_violation", { standard_risk_level: "Medium" }),
+    "New moderate finding",
+  );
   assert.equal(digestEventLabel("violation_corrected"), "Finding corrected");
   assert.equal(digestEventLabel("license_status_changed"), "License status changed");
   assert.equal(digestEventLabel("new_inspection"), "New inspection");
@@ -57,17 +60,27 @@ test("sendAlertDigest does not send when env is unset", async () => {
   assert.equal(called, 0);
 });
 
-test("startSubscribe does not send when env is unset", async () => {
-  let called = 0;
-  const result = await startSubscribe({
-    email: "parent@example.com",
-    operationNumber: "112236",
-    env: { DATABASE_URL: "postgres://unused" },
-    sendEmail: async () => {
-      called += 1;
-    },
-  });
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, "alerts_disabled");
-  assert.equal(called, 0);
+test("Resend receives an idempotency header outside the message body", async () => {
+  const { defaultSendEmail } = await import("../src/alerts.js");
+  const original = globalThis.fetch;
+  try {
+    let requests = 0;
+    globalThis.fetch = async (url, init) => {
+      requests++;
+      assert.equal(url, "https://api.resend.com/emails");
+      assert.equal(new Headers(init?.headers).get("Idempotency-Key"), "tx-violations/example");
+      assert.ok(!String(init?.body).includes("tx-violations/example"));
+      return new Response("{}", { status: 200 });
+    };
+    await defaultSendEmail({ RESEND_API_KEY: "test" })({
+      idempotencyKey: "tx-violations/example",
+      from: "alerts@example.org",
+      to: "parent@example.org",
+      subject: "Update",
+      html: "Example",
+    });
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

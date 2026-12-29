@@ -28,7 +28,7 @@ async function loadExisting(
   const extra = table === "facilities" ? ", operation_number" : "";
   for (const part of chunk(keys, LOOKUP_CHUNK)) {
     const res = await client.query(
-      `SELECT ${keyColumn} AS key, content_hash, raw${extra} FROM ${table} WHERE ${keyColumn} = ANY($1)`,
+      `SELECT ${keyColumn} AS key, content_hash, raw${extra} FROM ${table} WHERE state='TX' AND ${keyColumn} = ANY($1)`,
       [part]
     );
     for (const row of res.rows) {
@@ -53,7 +53,7 @@ async function bumpLastSeen(
     await client.query(
       `UPDATE ${table}
        SET last_seen = now(), removed_from_source = false
-       WHERE ${keyColumn} = ANY($1)`,
+       WHERE state='TX' AND ${keyColumn} = ANY($1)`,
       [part]
     );
   }
@@ -292,48 +292,22 @@ export type MarkedFacility = {
   operation_name: string | null;
 };
 
-export async function markMissing(
-  client: pg.PoolClient,
-  table: "facilities" | "inspections" | "violations",
-  keyColumn: string,
-  seenKeys: string[],
-  seenAt: Date,
-  scopedOperationIds?: string[]
-): Promise<{ count: number; rows: MarkedFacility[] }> {
+// Called only inside the statewide publication transaction. Every row we
+// touched has last_seen = now(), PostgreSQL's transaction timestamp.
+export async function markMissing(client: pg.PoolClient, table: "facilities" | "inspections" | "violations") {
   const returning = table === "facilities" ? " RETURNING operation_id, operation_number, last_seen, operation_name" : "";
-  if (scopedOperationIds && scopedOperationIds.length) {
-    const res = await client.query(
-      `UPDATE ${table} SET removed_from_source = true
-       WHERE last_seen < $1 AND ${keyColumn} <> ALL($2)
-         AND operation_id = ANY($3) AND removed_from_source = false${returning}`,
-      [seenAt, seenKeys, scopedOperationIds]
-    );
-    return { count: res.rowCount ?? 0, rows: (res.rows || []) as MarkedFacility[] };
-  }
-  if (!seenKeys.length) return { count: 0, rows: [] };
-  const res = await client.query(
+  const result = await client.query<MarkedFacility>(
     `UPDATE ${table} SET removed_from_source = true
-     WHERE last_seen < $1 AND ${keyColumn} <> ALL($2) AND removed_from_source = false${returning}`,
-    [seenAt, seenKeys]
+      WHERE state='TX' AND last_seen < now() AND removed_from_source = false${returning}`
   );
-  return { count: res.rowCount ?? 0, rows: (res.rows || []) as MarkedFacility[] };
+  return result.rows;
 }
 
 async function inChunks<T>(
-  client: pg.PoolClient,
   incoming: T[],
   fn: (part: T[]) => Promise<void>
 ): Promise<void> {
-  for (const part of chunk(incoming, LOOKUP_CHUNK)) {
-    await client.query("BEGIN");
-    try {
-      await fn(part);
-      await client.query("COMMIT");
-    } catch (err) {
-      await client.query("ROLLBACK");
-      throw err;
-    }
-  }
+  for (const part of chunk(incoming, LOOKUP_CHUNK)) await fn(part);
 }
 
 export async function upsertFacilities(
@@ -352,7 +326,7 @@ export async function upsertFacilities(
       numberByOpId.set(String(row.operation_id), String(row.operation_number));
     }
   }
-  await inChunks(client, incoming, async (part) => {
+  await inChunks(incoming, async (part) => {
     const keys = part.map((r) => String(r.operation_id || "")).filter(Boolean);
     allKeys.push(...keys);
     const existing = await loadExisting(client, "facilities", "operation_id", keys);
@@ -377,7 +351,7 @@ export async function upsertInspections(
   let persistCount = 0;
   let touchCount = 0;
   const allKeys: string[] = [];
-  await inChunks(client, incoming, async (part) => {
+  await inChunks(incoming, async (part) => {
     const keys = part.map((r) => String(r.activity_id || "")).filter(Boolean);
     allKeys.push(...keys);
     const existing = await loadExisting(client, "inspections", "activity_id", keys);
@@ -402,7 +376,7 @@ export async function upsertViolations(
   let persistCount = 0;
   let touchCount = 0;
   const allKeys: string[] = [];
-  await inChunks(client, incoming, async (part) => {
+  await inChunks(incoming, async (part) => {
     const keys = part.map((r) => String(r.non_compliance_id || "")).filter(Boolean);
     allKeys.push(...keys);
     const existing = await loadExisting(client, "violations", "non_compliance_id", keys);

@@ -1,0 +1,36 @@
+import { build } from "esbuild";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { applicationStyles } from "../src/paths.js";
+
+const out = resolve("../HowSafe-local");
+await mkdir(out, { recursive: true });
+const result = await build({
+  entryPoints: ["scripts/offline.ts"],
+  target: "es2020",
+  platform: "browser",
+  bundle: true,
+  minify: true,
+  write: false,
+  define: { "process.env": "{}" },
+  plugins: [{
+    name: "grade-browser",
+    setup(ctx) {
+      // Use the same legacy helpers in browsers without importing Node's filesystem.
+      ctx.onResolve({ filter: /^\.\/legacyGrade\.js$/ }, () => ({ path: resolve("../grade.js") }));
+    },
+  }],
+});
+const js = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
+for (const [file, start] of [["HowSafe-Texas-beta", "/"], ["HowSafe-alerts", "/alerts"]]) {
+  const html = `<!doctype html>
+<html lang="en"><head>
+<meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>HowSafe Texas preview</title><style>${applicationStyles()}</style></head>
+<body data-start="${start}"><noscript>Enable JavaScript to explore this local demo.</noscript>
+<script>${js}</script></body></html>`;
+  await writeFile(resolve(out, file + ".html"), html);
+  if (start === "/") await writeFile(resolve("demo/index.html"), html);
+}
+console.log("Preview files written to " + out);

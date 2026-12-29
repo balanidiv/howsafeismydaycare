@@ -17,13 +17,8 @@ export const HHSC_RECORD = "https://childcare.hhs.texas.gov/Public/InspectionAnd
 
 export const SITEMAP_CHUNK = 45_000;
 export const EMAIL_DAILY_CAP = 100;
-export const CONFIRM_DAILY_CAP = 30;
 export const MCP_RATE_MAX = 60;
 export const MCP_RATE_WINDOW_MS = 5 * 60 * 1000;
-export const SUBSCRIBE_IP_MAX = 5;
-export const SUBSCRIBE_IP_WINDOW_MS = 60 * 60 * 1000;
-export const SUBSCRIBE_EMAIL_MAX_PER_DAY = 3;
-export const PENDING_TTL_HOURS = 48;
 export const SODA_PAGE_SIZE = 5_000;
 export const SODA_DELAY_MS = 1_000;
 export const SODA_TIMEOUT_MS = 60_000;
@@ -31,7 +26,7 @@ export const SODA_RETRIES = 3;
 export const UPSERT_CHUNK = 200;
 export const LOOKUP_CHUNK = 1_000;
 export const LAST_SEEN_CHUNK = 500;
-export const CRON_SCHEDULE = "0 11 * * *";
+export const CRON_SCHEDULE = "*/15 * * * *";
 export const MARK_REMOVED_MIN_RATIO = 0.8;
 export const REFRESH_LOCK = 592817404;
 
@@ -69,4 +64,44 @@ export function sodaDatasetUrl(dataset: string): string {
 export function daycareTypeWhere(): string {
   const list = DAYCARE_TYPES.map((t) => `'${t.replace(/'/g, "''")}'`).join(",");
   return `operation_type in (${list})`;
+}
+
+export function smsConfigured(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    env.ENABLE_SMS === "true" &&
+      alertsConfigured(env) &&
+      env.TWILIO_ACCOUNT_SID &&
+      env.TWILIO_AUTH_TOKEN &&
+      env.TWILIO_VERIFY_SERVICE_SID &&
+      env.TWILIO_MESSAGING_SERVICE_SID,
+  );
+}
+
+export function billingConfigured(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    alertsConfigured(env) && env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_ID,
+  );
+}
+
+export const FREE = 1;
+export const PLUS = 5;
+export const CONSENT_VERSION = "v1";
+export const SMS_CONSENT =
+  "I agree to receive recurring automated HowSafe daycare updates at this number when new violations appear. Frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help. Consent is optional and is not required to purchase.";
+
+export function accountsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (
+    !alertsConfigured(env) ||
+    !env.CLERK_PUBLISHABLE_KEY ||
+    !env.CLERK_SECRET_KEY ||
+    !env.CLERK_SIGN_IN_URL ||
+    !env.PUBLIC_BASE_URL
+  )
+    return false;
+  const portal = new URL(env.CLERK_SIGN_IN_URL);
+  const base = new URL(env.PUBLIC_BASE_URL);
+  return (
+    portal.protocol === "https:" &&
+    (base.protocol === "https:" || ["localhost", "127.0.0.1"].includes(base.hostname))
+  );
 }

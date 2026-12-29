@@ -1,0 +1,46 @@
+import { renderViolationEmail } from "../src/violationEmail.js";
+
+type PreviewOptions = {
+  name?: string;
+  number?: string;
+  risk?: string;
+  description?: string;
+  to?: string;
+  recordHref?: string;
+  manageHref?: string;
+  unsubscribeHref?: string;
+};
+
+function localPath(href: string) {
+  if (!href.startsWith("/") || href.startsWith("//") || /[\\\u0000-\u001f]/.test(href)) {
+    throw new Error("Preview links must stay inside the demo");
+  }
+  return href;
+}
+
+// No credentials, live HHSC record, or unsubscribe token is used in a preview.
+export function previewViolationEmail({
+  name = "Example Grove Learning Center",
+  number = "demo-101",
+  risk = "Medium",
+  description = "Playground equipment must be checked for damage before each use.",
+  to = "parent@example.test",
+  recordHref = `/tx/${encodeURIComponent(number)}`,
+  manageHref = "/alerts",
+  unsubscribeHref = "/unsubscribe",
+}: PreviewOptions = {}) {
+  const event = {
+    operation_number: number,
+    operation_name: name,
+    payload: { standard_risk_level: risk, standard_number_description: description },
+  };
+  return {
+    from: "SafeDaycares <alerts@example.test>",
+    to,
+    ...renderViolationEmail([event], {
+      recordHref: () => localPath(recordHref),
+      manageHref: localPath(manageHref),
+      unsubscribeHref: localPath(unsubscribeHref),
+    }),
+  };
+}

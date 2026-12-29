@@ -1,0 +1,157 @@
+/* Search and results use the same left edge as the public record. */
+.directory {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.directory .search-block {
+  margin-bottom: clamp(18px, 4vw, 32px);
+}
+.directory .search-block > h1 {
+  margin-bottom: 16px;
+}
+.directory .search label {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.directory .search-pill {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 6px;
+}
+.directory .search-pill input {
+  height: 3.25rem;
+  padding-inline: 14px;
+  border: 1px solid var(--muted);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  font-size: 1.125rem;
+}
+.directory .search-pill button {
+  align-self: stretch;
+  border-radius: 0 6px 6px 0;
+  font-size: 1rem;
+}
+.directory .search-pill button:hover {
+  background: var(--ink);
+}
+.directory .search-pill button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -5px;
+}
+.directory .alert-callout {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 0;
+  font-size: 0.94rem;
+  color: var(--grade-a);
+}
+
+.directory .result-meta {
+  padding: 0;
+  border: 0;
+  font-size: 1.125rem;
+}
+.directory .grade-note {
+  margin: 0 0 14px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.directory .list-pane {
+  border-top: 2px solid var(--grade-a);
+  grid-template-columns: minmax(0, 1fr);
+}
+.directory .card {
+  padding-right: 12px;
+  row-gap: 8px;
+  scroll-margin-top: 5rem;
+}
+.directory .card:first-child {
+  border-top: 0;
+}
+.directory .directory-grade {
+  grid-area: tile;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 5rem;
+  line-height: 1.25;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.directory .grade-tile {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.directory .grade-tile.no-evidence {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+}
+.directory .file-kicker {
+  gap: 2px 16px;
+}
+.directory .file-kicker .operating {
+  color: var(--grade-a);
+}
+.directory .file-kicker .check-status {
+  color: var(--grade-d);
+}
+.directory .high-word {
+  letter-spacing: normal;
+  font-size: 0.94rem;
+}
+.directory .grade-driver {
+  font-size: 0.94rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.directory .inspection-date {
+  color: var(--muted);
+  margin-top: 2px;
+  font-size: 0.875rem;
+}
+.directory .card .learn {
+  scroll-margin-top: 8rem;
+}
+.directory .card .learn:focus-visible::after {
+  outline: 3px solid var(--grade-a);
+  outline-offset: 1px;
+}
+.directory .empty-search {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  padding: 22px 0;
+}
+
+@media (max-width: 640px) {
+  .directory .card {
+    padding-right: 0;
+    column-gap: 10px;
+    grid-template-areas: "tile main" "driver driver" "learn learn";
+  }
+  .directory .directory-grade {
+    width: 4.5rem;
+    font-size: 0.75rem;
+  }
+  .directory .grade-tile {
+    width: 3rem;
+    height: 3rem;
+  }
+  .directory .file-kicker {
+    gap: 2px 10px;
+  }
+  .directory .grade-driver {
+    margin-top: 4px;
+  }
+  .directory .card .learn {
+    justify-self: start;
+    scroll-margin-top: 12rem;
+  }
+}

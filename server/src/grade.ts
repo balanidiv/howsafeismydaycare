@@ -1,57 +1,26 @@
-import { createRequire } from "node:module";
-import { gradeJsPath } from "./paths.js";
+import api from "./legacyGrade.js";
+import type { Evidence } from "./community.js";
+import { calculate } from "./rubric.js";
 
-export type Grade = {
-  letter: string;
-  score: number | null;
-  cls: string;
-  label: string;
-  safety: number;
-  inspect: number;
-  capped: boolean;
-  patternCapped: boolean;
-  uncorrectedHigh: boolean;
-};
-
-type GradeApi = {
-  gradeOf: (op: unknown, defs?: unknown[], acts?: unknown[]) => Grade;
-  gradeDriver: (g: Grade, defs?: unknown[], acts?: unknown[]) => string;
-  isScarDriver: (text: string) => boolean;
-  parentRiskWord: (level: unknown) => string;
-  isUncorrected: (d: unknown) => boolean;
-  findingSnippet: (d: unknown) => string;
-};
-
-const require = createRequire(import.meta.url);
-const api = require(gradeJsPath()) as GradeApi;
-
-export const gradeOf = api.gradeOf;
-export const gradeDriver = api.gradeDriver;
 export const isScarDriver = api.isScarDriver;
 export const parentRiskWord = api.parentRiskWord;
 export const isUncorrected = api.isUncorrected;
 export const findingSnippet = api.findingSnippet;
 
-export function rawList(rows: Array<{ raw?: unknown } | Record<string, unknown>>): unknown[] {
-  return rows.map((r) => {
-    if (r && typeof r === "object" && "raw" in r && (r as { raw?: unknown }).raw) {
-      return (r as { raw: unknown }).raw;
-    }
-    return r;
-  });
+type Row = Record<string, unknown>;
+function unpack(r: Row): Row {
+  return r.raw && typeof r.raw === "object" ? { ...r, ...r.raw } : r;
 }
 
-export function gradeFacility(
-  facility: { raw?: unknown } | Record<string, unknown>,
-  inspections: Array<{ raw?: unknown } | Record<string, unknown>>,
-  violations: Array<{ raw?: unknown } | Record<string, unknown>>
-): { grade: Grade; driver: string } {
-  const op = facility && typeof facility === "object" && "raw" in facility && facility.raw
-    ? facility.raw
-    : facility;
-  const defs = rawList(violations);
-  const acts = rawList(inspections);
-  const grade = gradeOf(op, defs, acts);
-  const driver = gradeDriver(grade, defs, acts);
-  return { grade, driver };
+export function gradeFacility(facility: Row, inspections: Row[], violations: Row[]) {
+  const result = calculate(
+    inspections.map(unpack),
+    violations.map(unpack),
+    (facility.community ?? []) as Evidence[],
+  );
+  if (facility.removed_from_source) {
+    result.driver = "Archived record. " + result.driver;
+    result.grade.label = "Historical grade";
+  }
+  return result;
 }

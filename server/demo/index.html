@@ -1,0 +1,1685 @@
+<!doctype html>
+<html lang="en"><head>
+<meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>HowSafe Texas preview</title><style>:root {
+  --paper: #f6f5f2;
+  --ink: #1a1a1a;
+  --hair: #e8e4dc;
+  --muted: rgba(26, 26, 26, 0.62);
+  --ink-2: var(--muted);
+  --card: #ffffff;
+  --grade-a: #2f4a3c;
+  --grade-b: #3f5e4e;
+  --grade-c: #c47b1a;
+  --grade-d: #9a4a12;
+  --stamp: #b42318;
+  --grade-f: var(--stamp);
+  --closed: #6b6b6b;
+  --google-blue: #4285F4;
+  --google-star: #F4B400;
+  --radius: 18px;
+  --radius-sm: 16px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+
+body {
+  font-family: "DM Sans", "Outfit", system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+a { color: inherit; }
+a:hover { color: var(--grade-f); }
+.card:has(.g-A) a:hover,
+.page:has(.g-A) .crumb a:hover { color: var(--ink); }
+
+.wrap { width: min(1180px, calc(100% - 32px)); margin: 0 auto; }
+
+.chrome {
+  background: var(--card);
+  border-bottom: 1px solid var(--hair);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+.chrome-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 58px;
+  gap: 16px;
+}
+.logo {
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: clamp(0.92rem, 2.4vw, 1.15rem);
+  letter-spacing: -0.04em;
+  text-decoration: none;
+  text-transform: none;
+  color: var(--ink);
+  line-height: 1.15;
+  min-width: 0;
+}
+.chrome-link {
+  flex-shrink: 0;
+  font-weight: 500;
+  font-size: 0.95rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-head { padding: 22px 0 8px; }
+.search {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.search label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.search-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 4px 4px 4px 18px;
+}
+.search-pill input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 1rem;
+  outline: none;
+  padding: 10px 0;
+  min-width: 0;
+  color: var(--ink);
+}
+.search-pill input::placeholder { color: rgba(26, 26, 26, 0.42); }
+.search-pill button,
+.btn {
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 0.95rem;
+  padding: 10px 18px;
+  cursor: pointer;
+}
+
+.hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.hints button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.status {
+  margin: 12px 0 14px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.err {
+  background: var(--card);
+  border: 1px solid var(--grade-f);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  padding-bottom: 64px;
+  min-height: calc(100vh - 210px);
+}
+.map-pane {
+  min-height: 560px;
+  height: calc(100vh - 210px);
+  position: sticky;
+  top: 70px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--hair);
+  background: #eceae4;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+.map-pane .gm-style { font-family: "DM Sans", sans-serif; }
+.map-pane.is-unavailable {
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.gm-err-container,
+.gm-err-content,
+.gm-err-icon,
+.gm-err-title,
+.gm-err-message {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.list-pane {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  grid-template-areas:
+    "tile main"
+    "driver driver";
+  gap: 12px 16px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius);
+  padding: 16px 18px 18px;
+  position: relative;
+  color: var(--ink);
+  box-shadow: 0 1px 0 rgba(26, 26, 26, 0.03);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.card.is-focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px rgba(26, 26, 26, 0.12);
+}
+.card h2 {
+  font-family: "Outfit", sans-serif;
+  font-size: 1.12rem;
+  font-weight: 650;
+  margin: 0 7.5rem 4px 0;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.file-kicker, .kicker {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-right: 7.5rem;
+}
+.card-main { min-width: 0; padding-bottom: 22px; grid-area: main; }
+
+.grade-tile {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 1.85rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  grid-area: tile;
+}
+.grade-tile.grade-lg {
+  width: 72px;
+  height: 72px;
+  font-size: 2rem;
+  border-radius: 18px;
+}
+.grade-driver {
+  grid-area: driver;
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+/* Corrected-High scar: this feed cannot F, so the count line must read
+   at a glance on an A-wall. ink-2 is the existing muted token, not a new color. */
+.grade-driver.is-scar {
+  color: var(--ink-2);
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 0.88rem;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+/* A is quiet moss so a single F (red) is the only loud tile on the shelf. */
+.g-A { background: var(--grade-b); }
+.g-B { background: var(--grade-a); }
+.g-C { background: var(--grade-c); }
+.g-D { background: var(--grade-d); }
+.g-F, .g-X { background: var(--grade-f); }
+.g-Z { background: var(--ink); }
+.g-closed, .grade-tile.is-removed { background: var(--closed); }
+
+.removed-banner {
+  background: #eceae6;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  margin: 0 0 18px;
+  font-weight: 600;
+}
+
+.high-word {
+  display: inline-block;
+  color: var(--grade-f);
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  margin-top: 6px;
+}
+
+.g-badge {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  text-align: right;
+  max-width: 42%;
+  line-height: 1.2;
+}
+.g-badge .ex-kicker {
+  font-family: "Outfit", sans-serif;
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  color: var(--google-blue);
+}
+.g-badge .ex-num {
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 1.08rem;
+  color: var(--ink);
+  margin: 2px 0 1px;
+}
+.g-badge .ex-stars {
+  color: var(--google-star);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+.g-badge .ex-n {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.g-badge.is-empty,
+.g-badge.is-empty .ex-kicker {
+  color: rgba(26, 26, 26, 0.42);
+}
+.g-badge .ex-empty {
+  font-size: 0.78rem;
+  color: rgba(26, 26, 26, 0.42);
+}
+
+.learn {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 0.86rem;
+  text-decoration: none;
+  color: var(--ink);
+}
+.learn:hover { text-decoration: underline; color: var(--ink); }
+
+.kicker {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 500;
+  text-transform: none;
+}
+
+.page { padding: 20px 0 80px; max-width: 820px; }
+.crumb { color: var(--muted); font-size: 0.85rem; margin-bottom: 16px; }
+.crumb a { color: inherit; }
+
+.folder-head { padding: 0; }
+.title-row {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  grid-template-areas:
+    "tile main"
+    "driver driver";
+  gap: 16px 18px;
+  align-items: start;
+}
+.title-row > div:not(.grade-tile) { grid-area: main; min-width: 0; }
+.folder-head h1 {
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: clamp(1.55rem, 3vw, 2.1rem);
+  letter-spacing: -0.03em;
+  margin: 4px 0 8px;
+  line-height: 1.12;
+}
+
+.official-bar {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--card);
+  text-decoration: none;
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  padding: 12px 18px;
+  margin: 18px 0 20px;
+  border-radius: 999px;
+}
+a.official-bar { color: var(--card); }
+a.official-bar:hover { color: var(--card); background: #000; }
+
+.mix-quiet {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.mix-quiet div {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.mix-quiet b {
+  display: block;
+  font-family: "Outfit", sans-serif;
+  font-weight: 650;
+  font-size: 1.15rem;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.mix-quiet span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.mix-quiet .mix-google b,
+.mix-quiet .mix-google span {
+  color: rgba(26, 26, 26, 0.45);
+  font-weight: 500;
+}
+.mix-quiet .mix-google b { font-weight: 650; font-size: 1.02rem; }
+.mix-cap { color: var(--muted); font-size: 0.86rem; margin: 8px 0 18px; }
+
+.facts {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0 0 8px;
+}
+.facts p { margin: 0 0 8px; }
+
+.section h2 {
+  font-family: "Outfit", sans-serif;
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin: 32px 0 12px;
+}
+
+.sheet, .finding {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  padding: 12px 0 14px;
+  margin-bottom: 0;
+}
+.sheet strong { display: block; font-weight: 650; }
+.finding-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.finding-head strong { font-weight: 600; flex: 1; display: block; }
+.finding p { margin: 8px 0 0; }
+.finding.is-corrected,
+.finding.is-corrected .finding-head strong,
+.finding.is-corrected p,
+.finding.is-corrected .risk:not(.High) {
+  color: var(--muted);
+}
+.finding.is-open-high .finding-head strong { color: var(--stamp); }
+
+.muted { color: var(--muted); }
+
+.risk {
+  display: inline-block;
+  flex-shrink: 0;
+  font-family: "Outfit", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.risk.High {
+  color: #fff;
+  background: var(--stamp);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+.finding.is-corrected .risk.High,
+.finding.is-open-high .risk.High {
+  color: #fff;
+  background: var(--stamp);
+}
+.risk.Medium.High, .risk.mh { color: var(--grade-d); }
+
+.alerts-soon {
+  background: #efece6;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+
+.g-section { margin: 8px 0 28px; }
+.g-sheet {
+  background: var(--card);
+  border: 1px solid var(--google-blue);
+  border-radius: var(--radius-sm);
+  padding: 16px 18px;
+  margin: 0 0 16px;
+}
+.g-sheet.is-empty {
+  border-color: var(--hair);
+  color: rgba(26, 26, 26, 0.45);
+}
+.g-kicker {
+  font-family: "Outfit", sans-serif;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--google-blue);
+  margin-bottom: 8px;
+}
+.g-score {
+  font-family: "Outfit", sans-serif;
+  font-size: 1.55rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 0.95;
+  color: var(--ink);
+}
+.stars { letter-spacing: 0.06em; color: var(--google-star); }
+.g-count { font-size: 0.9rem; font-weight: 500; color: var(--ink); }
+.g-sheet .source-link { color: var(--google-blue); font-weight: 650; text-underline-offset: 3px; }
+.g-empty { margin: 0; color: rgba(26, 26, 26, 0.45); }
+
+.clip-quote {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  margin: 0;
+  padding: 12px 0 10px;
+}
+.clip-quote strong {
+  display: block;
+  font-weight: 650;
+  font-size: 0.82rem;
+}
+.clip-quote p {
+  margin: 6px 0 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.prose { max-width: 42rem; text-align: left; padding-top: 12px; }
+.prose h1 {
+  font-family: "Outfit", sans-serif;
+  font-size: clamp(1.7rem, 3.4vw, 2.3rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  margin-bottom: 12px;
+}
+.prose h2 {
+  font-family: "Outfit", sans-serif;
+  font-size: 1.2rem;
+  font-weight: 650;
+  margin-top: 32px;
+}
+.prose p, .prose li { color: rgba(26, 26, 26, 0.82); }
+.prose table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+.prose th, .prose td {
+  text-align: left;
+  border-bottom: 1px solid var(--hair);
+  padding: 7px 6px;
+  font-size: 0.92rem;
+}
+
+footer {
+  border-top: 1px solid var(--hair);
+  padding: 22px 0 40px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  background: var(--paper);
+}
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .stage {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .map-pane {
+    position: relative;
+    top: 0;
+    height: 280px;
+    min-height: 280px;
+  }
+}
+
+@media (max-width: 640px) {
+  .search-pill { padding-left: 14px; }
+  .card {
+    grid-template-columns: 68px 1fr;
+    grid-template-areas:
+      "tile main"
+      "driver driver"
+      "learn learn";
+    padding: 14px;
+  }
+  .card h2, .file-kicker { margin-right: 0; padding-right: 0; }
+  .g-badge {
+    position: static;
+    text-align: left;
+    max-width: none;
+    margin-top: 8px;
+  }
+  .learn {
+    grid-area: learn;
+    position: static;
+    display: inline-block;
+    margin-top: 2px;
+    justify-self: start;
+  }
+  .card-main { padding-bottom: 0; }
+  .title-row { grid-template-columns: 72px 1fr; }
+  .mix-quiet { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+}
+
+/* The server-rendered Texas directory shares styles with the static map. */
+.directory { max-width: 800px; padding: clamp(24px, 5vw, 54px) 0 56px; }
+.directory h1, .empty-search h2 {
+  margin: 0;
+  font-family: "Outfit", sans-serif;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+.directory h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); }
+.directory .search-block > p { margin: 8px 0 20px; color: #50534f; }
+.directory .search-pill:focus-within { outline: 3px solid var(--grade-a); outline-offset: 2px; }
+.directory .search-pill input::placeholder { color: #676963; }
+.directory .search-pill button { background: var(--grade-a); min-height: 44px; padding-inline: 22px; }
+.directory .hints { align-items: center; gap: 0 12px; margin: 4px 0 18px; }
+.directory .hints a, .result-meta a, .search-pages a, .empty-search a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--grade-a);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.result-meta, .search-pages { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.result-meta { border-top: 1px solid #d6d3cb; padding-top: 8px; }
+.result-meta a, .grade-note { font-size: .9rem; }
+.grade-note { margin: 0 0 16px; color: #565953; }
+.directory .card { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tile main learn" "tile driver learn"; gap: 6px 16px; }
+.directory .card-main { padding: 0; overflow-wrap: anywhere; }
+.directory .card h2, .directory .file-kicker { margin-right: 0; }
+.directory .card .learn { position: static; grid-area: learn; align-self: center; display: flex; align-items: center; min-height: 44px; color: var(--grade-a); font-size: .94rem; margin: 0; }
+.directory .grade-driver { color: #474943; font-size: .9rem; }
+.search-pages { margin-top: 18px; }
+.empty-search { padding: clamp(18px, 4vw, 32px); border: 1px solid var(--hair); background: var(--card); border-radius: var(--radius); overflow-wrap: anywhere; }
+.empty-search h2 { font-size: 1.35rem; }
+.empty-search p { margin: 8px 0; max-width: 55ch; }
+@media (max-width: 640px) {
+  .directory .card { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "tile main" "driver driver" "learn learn"; gap: 10px 12px; padding-bottom: 4px; }
+  .directory .grade-tile { width: 54px; height: 54px; font-size: 1.55rem; }
+  .directory .search-pill button { padding-inline: 16px; }
+}
+.grade-driver .inspection-date { display: block; margin-top: 4px; color: #565953; font-weight: 400; }
+.grade-driver.limited-record { color: #86400e; font-weight: 600; font-size: .9rem; }
+
+/* Alert signup and parent account */
+.alert-hub { max-width: 690px; padding: 42px 0 64px; overflow-wrap: anywhere; }
+.alert-hub h1, .alert-panel h2 { font-family: "Outfit", sans-serif; letter-spacing: -.035em; line-height: 1.12; margin: 0; }
+.alert-hub h1 { font-size: clamp(2rem, 5vw, 2.8rem); }
+.alert-panel h2 { font-size: 1.38rem; }
+.alert-title, .alert-panel li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.alert-title { flex-wrap: wrap; }
+.alert-panel, .alert-banner, .plus-strip { padding: clamp(16px, 4vw, 26px); margin: 20px 0; border-radius: var(--radius); }
+.alert-panel { background: var(--card); border: 1px solid var(--hair); scroll-margin-top: 74px; overflow-wrap: anywhere; }
+.alert-panel ul { padding: 0; margin: 14px 0; list-style: none; }
+.alert-panel li { border-top: 1px solid var(--hair); padding-block: 12px; }
+.alert-panel li form { flex: none; }
+.alert-panel a, .alert-panel summary { font-weight: 600; color: var(--grade-a); text-underline-offset: 3px; }
+.alert-panel summary { cursor: pointer; padding: 12px 0; }
+.alert-panel p, .plus-strip p { margin: 10px 0; }
+.alert-panel small { display: block; color: #53584f; font-size: .875rem; margin-top: 6px; }
+.alert-panel label { display: block; margin: 14px 0; font-weight: 600; }
+.alert-panel input:not([type=checkbox]) { display: block; width: 100%; margin-top: 6px; padding: 12px; font: inherit; font-weight: 400; font-size: 16px; border: 1px solid #979f97; border-radius: 10px; }
+.alert-panel .consent { display: flex; gap: 10px; font-size: .9rem; font-weight: 400; }
+.alert-panel .consent input { flex: none; width: 20px; height: 20px; accent-color: var(--grade-a); }
+.alert-panel button, .alert-hub button { background: var(--grade-a); color: white; padding: 10px 18px; border: 0; border-radius: 6px; font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
+.alert-hub button.quiet { background: transparent; padding-inline: 2px; color: var(--grade-a); text-decoration: underline; text-underline-offset: 3px; }
+.alert-panel button:hover, .alert-hub button:hover { background: #192e24; color: white; }
+.alert-banner, .plus-strip { background: #e2eee5; color: #223b2b; }
+.plus-strip strong { font: 600 1.15rem "Outfit", sans-serif; }
+.alert-panel .plus-strip { margin-bottom: 6px; }
+.alert-callout { display: block; margin-bottom: 20px; padding: 14px 18px; text-decoration: none; background: #e2eee5; color: #223b2b; border-radius: var(--radius-sm); }
+.alert-callout strong { margin-right: 8px; }
+.alert-callout:hover { text-decoration: underline; }
+.alert-panel .clerk-login { display: inline-flex; background: var(--grade-a); color: white; text-decoration: none; font-weight: 600; padding: 12px 18px; border-radius: 6px; }
+/* Public directory. Keep the directory and full record on a common reading grid. */
+body:has(.chrome .rubric-link) {
+  --paper: #fbfcfa; --ink: #172e2c; --hair: #d5dfdb; --muted: #50635e;
+  --grade-a: #145a4b; --grade-b: #236a55; --grade-c: #855619;
+  --radius: 8px; --radius-sm: 6px;
+}
+.chrome:has(.rubric-link) .wrap, footer .wrap, .page { max-width: 800px; margin-inline: auto; }
+.chrome .rubric-link, .score-sheet a { color: var(--grade-a); text-underline-offset: 4px; font-weight: 600; }
+.chrome .rubric-link { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
+.directory .search-pill { border-radius: 9px; border-color: #8c9e96; }
+.directory .search-pill input { min-width: 0; }
+.directory .search-pill button, .directory .grade-tile, .page .grade-tile { border-radius: 6px; }
+.directory .list-pane { gap: 0; border-bottom: 1px solid var(--hair); }
+.directory .card { border: 0; border-top: 1px solid var(--hair); background: transparent; border-radius: 0; padding: 22px 0; box-shadow: none; }
+.directory .card h2 { font-size: 1.25rem; }
+.directory .card .learn { text-decoration: underline; text-underline-offset: 4px; }
+.page .official-bar { border-radius:6px; }
+.directory .file-kicker, .page .kicker { margin-right:0; font-size: .88rem; letter-spacing: normal; text-transform: none; line-height: 1.5; }
+.page .grade-driver { font-size: 1rem; }
+.page, .page .title-row, .page .finding { overflow-wrap: anywhere; }
+.score-sheet { margin: 24px 0; padding-block: 20px; border-block: 2px solid var(--grade-a); }
+.score-sheet h2 { margin: 0; font-size: 1.3rem; }
+.score-sheet dl > div, .weights > div { border-top: 1px solid var(--hair); padding: 12px 0; }
+.score-sheet dl > div { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.score-sheet dt, .weights dt { font-weight: 650; }
+.score-sheet small { display: block; color: var(--muted); font-weight: 400; font-size: .9rem; }
+.score-sheet dd, .weights dd { margin: 0; font-variant-numeric: tabular-nums; }
+.score-sheet dd { white-space: nowrap; }
+.weights dd { max-width: 68ch; margin-top: 5px; }
+:focus-visible { outline: 3px solid #0b6589; outline-offset: 4px; }
+@media(max-width:640px) {
+  .directory .card { padding: 18px 0 6px; gap: 6px 12px; }
+  .directory .card h2 { font-size: 1.1rem; }
+  .page .title-row { grid-template-columns: 56px minmax(0,1fr); }
+  .page .grade-tile.grade-lg { width: 56px; height: 56px; }
+  .score-sheet dt, .score-sheet dd { font-size: .94rem; }
+}
+
+.directory .card { position: relative; }
+.directory .card .learn::after { content:""; position:absolute; inset:0; }
+.directory .card:focus-within, .directory .card:hover { background: #eff5f1; }
+.directory .search label { position:static; clip:auto; overflow:visible; width:auto; height:auto; display:block; color:var(--ink); margin-bottom:8px; font-size:1rem; }
+.directory .search-block > h1 { margin-bottom: 20px; }
+.directory .file-kicker, .page .facts, .alert-panel small { display:flex; flex-wrap:wrap; gap: 3px 14px; }
+.directory .file-kicker strong { color:var(--ink); }
+.page .facts { margin-top:14px; }
+.page .facts p { margin:0; }
+.page .score-sheet a, .page .crumb a { display:inline-flex; align-items:center; min-height:44px; }
+.page details summary { padding:14px 0; cursor:pointer; color:var(--grade-a); font-weight:600; }
+.page .finding { border-left:0; box-shadow:none; }
+.alert-hub .alert-panel, .page .alert-panel { background:transparent; border:0; border-top:1px solid var(--hair); border-radius:0; padding:20px 0 0; }
+.alert-hub .alert-panel .plus-strip { padding:16px 0 0; margin:6px 0; background:none; }
+.alert-title form { margin:0; }
+.directory .alert-callout { background:none; padding:12px 0; margin:0 0 14px; text-decoration:underline; text-underline-offset:4px; }
+.directory .search-block { margin-bottom:4px; }
+.page .score-sheet dt span { font-weight:400; margin-left:6px; }
+.page .title-row > .grade-driver { text-align:left; max-width:none; }
+.grade-tile.no-evidence { background:#e3eae8; color:#425952; }
+.alert-hub button.quiet:hover { background:transparent; color:#102e28; }
+@media(max-width:480px) {
+  .directory .card { grid-template-areas:"tile main" "driver driver" "learn learn"; }
+  .directory .grade-driver .inspection-date { display:block; }
+  .alert-hub h1 { font-size:1.85rem; }
+  .alert-hub { padding-top:22px; }
+}
+
+/* Shared navigation and account pages */
+.chrome .logo, .site-footer a, .alert-hub nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.chrome .rubric-link {
+  flex: none;
+}
+.chrome .logo:hover, .alert-panel li a:hover, .site-footer a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+footer .site-footer {
+  align-items: center;
+  gap: 0 20px;
+  font-size: .92rem;
+}
+.site-footer a, .alert-hub nav a {
+  color: var(--grade-a);
+  text-underline-offset: 4px;
+}
+.alert-hub {
+  max-width: 800px;
+  padding-bottom: clamp(16px, 5vw, 48px);
+}
+.alert-hub h1, .alert-panel h2, .chrome .logo {
+  text-wrap: balance;
+}
+.alert-hub p, .page .alert-panel p {
+  text-wrap: pretty;
+}
+.alert-lead {
+  margin: 12px 0 24px;
+  font-size: 1.125rem;
+}
+.alert-hub .alert-panel {
+  margin: 24px 0;
+  padding-top: 24px;
+}
+.alert-hub .signup, .alert-hub #following {
+  border-top: 2px solid var(--grade-a);
+}
+.alert-note, .alert-panel small, .alert-title span {
+  color: var(--muted);
+  font-size: .94rem;
+}
+.alert-note {
+  margin: 4px 0 0;
+}
+.alert-banner {
+  padding: 12px 16px;
+}
+.alert-panel .clerk-login {
+  justify-content: center;
+  margin-block: 6px;
+  width: 100%;
+  text-align: center;
+}
+.alert-panel .clerk-login:hover, .alert-hub button:not(.quiet):hover {
+  background: var(--ink);
+  color: white;
+}
+.alert-hub button.quiet {
+  padding-inline: 0;
+}
+.alert-hub .alert-search {
+  display: flex;
+  align-items: end;
+  margin-top: 12px;
+  gap: 8px;
+}
+.alert-search label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 500;
+}
+.alert-panel input:not([type=checkbox]) {
+  border-color: var(--muted);
+  border-radius: 6px;
+  font-size: 1rem;
+}
+.alert-search input, .alert-search button {
+  height: 3rem;
+}
+.alert-panel li > div {
+  min-width: 0;
+}
+.alert-panel li > strong {
+  flex: none;
+  color: var(--muted);
+  font-size: .94rem;
+}
+.alert-panel li small {
+  margin-top: 4px;
+  gap: 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+.alert-hub li button:not(.quiet) {
+  border: 1px solid var(--grade-a);
+  background: transparent;
+  color: var(--grade-a);
+}
+.alert-hub nav a[rel="next"] {
+  margin-left: auto;
+}
+@media (min-width: 32rem) {
+  .alert-panel .clerk-login {
+    width: auto;
+  }
+}
+@media (max-width: 30rem) {
+  .alert-hub > .alert-title {
+    gap: 4px 10px;
+  }
+  .alert-search {
+    flex-wrap: wrap;
+  }
+  .alert-search label, .alert-search button {
+    flex-basis: 100%;
+  }
+  .alert-panel li small {
+    display: block;
+  }
+  .alert-panel li small span {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .alert-panel .clerk-login, .alert-hub button {
+    transition: color 120ms ease-out, background-color 120ms ease-out;
+  }
+}
+
+/* Texas records and the public grading guide share a reading grid. */
+:is(.provider-record, .grade-guide) {
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+:is(.provider-record, .grade-guide) :is(h1, h2, h3) {
+  font-family: "Outfit", system-ui, sans-serif;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+  margin: 0;
+}
+:is(.provider-record, .grade-guide) h1 {
+  font-size: clamp(1.65rem, 4vw, 2.2rem);
+  letter-spacing: -.03em;
+}
+:is(.provider-record, .grade-guide) h2 { font-size: 1.35rem; }
+:is(.provider-record, .grade-guide) h3 { font-size: 1.08rem; }
+:is(.provider-record, .grade-guide) p:not(.crumb) { margin: 8px 0 0; text-wrap: pretty; }
+:is(.provider-record, .grade-guide) .crumb { margin: 0 0 12px; font-size: .94rem; }
+:is(.provider-record, .grade-guide) a:not(.clerk-login) {
+  color: var(--grade-a);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:is(.provider-record, .grade-guide) a:not(.clerk-login):hover,
+.provider-record summary:hover { color: var(--ink); text-decoration-thickness: 2px; }
+:is(.provider-record, .grade-guide) :is(a, summary) { scroll-margin-top: 5rem; }
+.provider-record a.official-bar, .record-score > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: inherit;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.provider-record a.official-bar:hover { background: none; }
+.record-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--muted);
+  font-size: .94rem;
+}
+.record-meta strong { color: var(--ink); }
+.record-section { margin-top: 2rem; }
+.record-score {
+  margin-top: 12px;
+  border-top: 2px solid var(--grade-a);
+  padding-top: 20px;
+}
+.record-result { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px; }
+.record-result .grade-tile { flex: none; width: 3.5rem; height: 3.5rem; }
+.record-result .grade-tile.no-evidence {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+}
+.record-result :is(.g-A, .g-B).provisional { background: #435952; }
+.record-result .grade-driver { color: var(--ink); }
+.record-result .inspection-date { font-size: .94rem; color: var(--muted); }
+.record-score > .muted { font-size: .94rem; }
+.record-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.record-points {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.record-score .score-limit { color: var(--grade-d); font-weight: 600; }
+.record-score .missing-correction { color: var(--grade-f); font-weight: 600; }
+.record-score details { margin-top: 6px; }
+.record-score table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+.record-score caption {
+  padding-bottom: 12px;
+  font-size: .9rem;
+  text-align: left;
+  color: var(--muted);
+}
+.record-score :is(th, td) {
+  padding: 10px 0 10px 10px;
+  border-bottom: 1px solid var(--hair);
+  text-align: right;
+}
+.record-score :is(th:not(:first-child), td) { white-space: nowrap; }
+.record-score th:first-child { text-align: left; padding-left: 0; }
+.record-score small { display: block; color: var(--muted); font-size: .9rem; font-weight: 400; }
+.provider-record .alert-panel { margin: 10px 0 0; }
+.provider-record .alerts-soon { padding: 0; border: 0; background: none; }
+.provider-record .clerk-login { margin-top: 14px; }
+.record-finding, .activity-row {
+  border-top: 1px solid var(--hair);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.record-finding .risk {
+  text-transform: lowercase;
+  font-size: .94rem;
+  letter-spacing: normal;
+  max-width: 34%;
+  line-height: 1.4;
+}
+.record-finding .risk::first-letter, .activity-row strong::first-letter { text-transform: uppercase; }
+.record-finding .risk.High { padding: 0; background: none; color: var(--grade-f); }
+.record-finding .record-meta { font-size: .9rem; gap: 3px 16px; }
+.record-finding .missing-correction { color: var(--grade-f); }
+.activity-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 16px;
+  align-items: baseline;
+}
+.activity-row strong { text-transform: lowercase; }
+.activity-row span:last-child { grid-column: 1 / -1; color: var(--muted); }
+.record-facts { display: flex; flex-wrap: wrap; column-gap: 22px; }
+.grade-guide { line-height: 1.6; }
+.grade-guide .record-section:first-of-type { border-top: 2px solid var(--grade-a); padding-top: 20px; }
+.grade-guide h3 { margin-top: 22px; }
+.grade-guide ul { padding-left: 1.2rem; margin: 12px 0; }
+.grade-guide li + li { margin-top: 8px; }
+.grade-rules { margin: 14px 0 0; }
+.grade-rules div { padding: 12px 0; border-top: 1px solid var(--hair); }
+.grade-rules dt { display: flex; gap: 14px; justify-content: space-between; font-weight: 650; }
+.grade-rules dt span { flex: none; }
+.grade-rules dt span, .grade-example { color: var(--grade-a); font-weight: 650; }
+.grade-rules dd { margin: 4px 0 0; }
+
+@media (min-width: 38rem) {
+  .record-points { margin-left: 8px; }
+  .activity-row { grid-template-columns: 1.5fr 1fr 1fr; }
+  .activity-row span:last-child { grid-column: auto; text-align: right; }
+}
+@media (max-width: 30rem) {
+  .record-score table, .record-score small { font-size: .875rem; }
+  .record-score :is(th, td) { padding-left: 5px; }
+  .record-result { gap: 12px; }
+  .record-result .grade-tile { width: 3rem; height: 3rem; font-size: 1.5rem; }
+  .record-result h2 { font-size: 1.18rem; }
+  .record-points { display: block; margin-top: 4px; }
+}
+
+/* Search and results use the same left edge as the public record. */
+.directory {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.directory .search-block {
+  margin-bottom: clamp(18px, 4vw, 32px);
+}
+.directory .search-block > h1 {
+  margin-bottom: 16px;
+}
+.directory .search label {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.directory .search-pill {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 6px;
+}
+.directory .search-pill input {
+  height: 3.25rem;
+  padding-inline: 14px;
+  border: 1px solid var(--muted);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  font-size: 1.125rem;
+}
+.directory .search-pill button {
+  align-self: stretch;
+  border-radius: 0 6px 6px 0;
+  font-size: 1rem;
+}
+.directory .search-pill button:hover {
+  background: var(--ink);
+}
+.directory .search-pill button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -5px;
+}
+.directory .alert-callout {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 0;
+  font-size: 0.94rem;
+  color: var(--grade-a);
+}
+
+.directory .result-meta {
+  padding: 0;
+  border: 0;
+  font-size: 1.125rem;
+}
+.directory .grade-note {
+  margin: 0 0 14px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.directory .list-pane {
+  border-top: 2px solid var(--grade-a);
+  grid-template-columns: minmax(0, 1fr);
+}
+.directory .card {
+  padding-right: 12px;
+  row-gap: 8px;
+  scroll-margin-top: 5rem;
+}
+.directory .card:first-child {
+  border-top: 0;
+}
+.directory .directory-grade {
+  grid-area: tile;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 5rem;
+  line-height: 1.25;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.directory .grade-tile {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.directory .grade-tile.no-evidence {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+}
+.directory .file-kicker {
+  gap: 2px 16px;
+}
+.directory .file-kicker .operating {
+  color: var(--grade-a);
+}
+.directory .file-kicker .check-status {
+  color: var(--grade-d);
+}
+.directory .high-word {
+  letter-spacing: normal;
+  font-size: 0.94rem;
+}
+.directory .grade-driver {
+  font-size: 0.94rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.directory .inspection-date {
+  color: var(--muted);
+  margin-top: 2px;
+  font-size: 0.875rem;
+}
+.directory .card .learn {
+  scroll-margin-top: 8rem;
+}
+.directory .card .learn:focus-visible::after {
+  outline: 3px solid var(--grade-a);
+  outline-offset: 1px;
+}
+.directory .empty-search {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  padding: 22px 0;
+}
+
+@media (max-width: 640px) {
+  .directory .card {
+    padding-right: 0;
+    column-gap: 10px;
+    grid-template-areas: "tile main" "driver driver" "learn learn";
+  }
+  .directory .directory-grade {
+    width: 4.5rem;
+    font-size: 0.75rem;
+  }
+  .directory .grade-tile {
+    width: 3rem;
+    height: 3rem;
+  }
+  .directory .file-kicker {
+    gap: 2px 10px;
+  }
+  .directory .grade-driver {
+    margin-top: 4px;
+  }
+  .directory .card .learn {
+    justify-self: start;
+    scroll-margin-top: 12rem;
+  }
+}
+
+/* Translucent surfaces stay above the page. The records themselves stay opaque. */
+body {
+  --glass: rgb(255 255 255 / .79);
+  --edge: inset 0 1px 1px #fff, inset 0 -1px 1px #18463b14, 0 1px 3px #14392e12, 0 6px 22px #14392e0b;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #fafbf7;
+}
+#content { scroll-margin-top: 92px; }
+#content:focus { outline: none; }
+.skip {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 80;
+  padding: .75rem;
+  background: white;
+}
+.skip:not(:focus) { clip-path: inset(50%); }
+.demo-notice {
+  color: #354c46;
+  background: #e0eee5;
+  padding: 6px 12px;
+  text-align: center;
+  font-size: .8125rem;
+}
+.demo-notice a { font-weight: 600; text-underline-offset: 2px; white-space: nowrap; }
+.chrome {
+  top: 8px;
+  width: min(844px, calc(100% - 20px));
+  margin: 14px auto 0;
+  border: 1px solid #fff;
+  border-radius: 40px;
+  background: #fff;
+  box-shadow: var(--edge);
+}
+.chrome .wrap.chrome-inner { width: auto; margin: 0 9px 0 20px; min-height: 60px; gap: 8px; }
+.chrome .logo {
+  gap: 8px;
+  color: #103f36;
+  font: 730 1.4rem/1 system-ui, sans-serif;
+  letter-spacing: -.055em;
+}
+.chrome .logo:hover { text-decoration: none; color: #12644e; }
+.chrome .rubric-link {
+  padding: 0 18px;
+  background: #e4f1ea;
+  color: #124c3f;
+  border-radius: 40px;
+  text-decoration: none;
+}
+body:has(.directory) { background: linear-gradient(#d7ede6, #fafbf7 391px) no-repeat #fafbf7; }
+.directory { padding-top: clamp(30px,5vw,56px); }
+.directory .search-block { position: relative; margin-bottom: 16px; }
+.schoolhouse {
+  position: absolute;
+  width: min(36%, 262px);
+  border-radius: 0 0 22px 0;
+  bottom: calc(100% - 96px);
+  right: 15px;
+  pointer-events: none;
+}
+.directory .search-block > h1, .page h1, .alert-hub h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  color: #103f36;
+  line-height: 1.08;
+  letter-spacing: -.045em;
+}
+.directory .search-block > h1 {
+  position: relative;
+  font-size: clamp(2rem, 5.65vw, 3.28rem);
+  margin-bottom: 12px;
+  text-wrap: balance;
+}
+.directory .search label { margin: 0 0 10px; color: #34574b; }
+.directory .search-pill {
+  position: relative;
+  border-radius: 40px;
+  padding: 6px 6px 6px 20px;
+  background: #fff;
+  border: 1px solid #fff;
+  box-shadow: var(--edge), 0 0 0 1px #174a3a28;
+}
+.directory .search-pill input { border: 0; height: 48px; padding-inline: 12px; }
+.directory .search-pill svg { color: var(--grade-a); flex: none; }
+.directory .search-pill button, .alert-hub button:not(.quiet), .alert-panel .clerk-login {
+  border-radius: 32px;
+  box-shadow: inset 0 1px 1px #ffffff45, inset 0 -2px 3px #03180c24, 0 2px 4px #14392e12;
+}
+.directory .search-pill button { padding-inline: 26px; }
+.directory .alert-callout { margin-top: 4px; text-underline-offset: 3px; }
+.directory .result-meta strong { letter-spacing: -.025em; }
+.directory .card .learn { text-decoration: none; gap: 10px; }
+.directory .card .learn::before {
+  content: "";
+  order: 1;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.directory .card:hover .learn, .directory .card:focus-within .learn { text-decoration: underline; }
+.directory .grade-tile, .page .grade-tile { border-radius: 14px; }
+.alert-panel select { display: block; font: inherit; color: inherit; padding: 10px; max-width: 100%; margin-top: 5px; }
+.alert-hub .alert-search input { border-radius: 24px; padding-inline: 18px; }
+:where(a, button, input, select, summary) { scroll-margin-top: 88px; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chrome, .directory .search-pill {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    backdrop-filter: blur(22px) saturate(155%);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .chrome, .directory .search-pill { background: white; box-shadow: none; border-color: var(--muted); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chrome .rubric-link, .directory .search-pill button, .alert-panel .clerk-login, .alert-hub button {
+    transition: transform 130ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
+  }
+  .chrome .rubric-link:active, .directory button:active, .alert-panel .clerk-login:active, .alert-hub button:active {
+    transform: scale(.975);
+  }
+}
+@media (hover: hover) {
+  .chrome .rubric-link:hover { background: #cfe8d9; }
+}
+@media (max-width: 680px) {
+  .chrome { margin-top: 8px; }
+  .chrome .wrap.chrome-inner { min-height: 52px; margin-inline: 13px 4px; }
+  .chrome .logo { font-size: 1.16rem; gap: 5px; }
+  .chrome .logo svg { width: 25px; }
+  .chrome .rubric-link { font-size: .89rem; padding-inline: 13px; }
+  .directory .search-block > h1 { max-width: 63%; font-size: clamp(2rem,7.7vw,2.45rem); }
+  .schoolhouse { width: min(41%, 185px); bottom: auto; top: 1px; right: 0; }
+  .directory .search-pill { padding: 4px 4px 4px 13px; }
+  .directory .search-pill input { height: 44px; padding-inline: 8px; }
+  .directory .search-pill button { padding-inline: 18px; }
+  .directory .search label { font-size: .94rem; }
+}
+@media (max-width: 360px) {
+  .directory .search-block > h1 { font-size: 1.85rem; }
+}
+@media print {
+  .chrome, .demo-notice, .skip, .schoolhouse, .alert-panel { display: none; }
+}
+</style></head>
+<body data-start="/"><noscript>Enable JavaScript to explore this local demo.</noscript>
+<script>"use strict";(()=>{var et=Object.create;var Te=Object.defineProperty;var tt=Object.getOwnPropertyDescriptor;var nt=Object.getOwnPropertyNames;var it=Object.getPrototypeOf,rt=Object.prototype.hasOwnProperty;var ot=(e,t,n)=>()=>{if(n)throw n[0];try{return e&&(t=e(e=0)),t}catch(i){throw n=[i],i}};var at=(e,t)=>()=>{try{return t||e((t={exports:{}}).exports,t),t.exports}catch(n){throw t=0,n}};var st=(e,t,n,i)=>{if(t&&typeof t=="object"||typeof t=="function")for(let c of nt(t))!rt.call(e,c)&&c!==n&&Te(e,c,{get:()=>t[c],enumerable:!(i=tt(t,c))||i.enumerable});return e};var lt=(e,t,n)=>(n=e!=null?et(it(e)):{},st(t||!e||!e.__esModule?Te(n,"default",{value:e,enumerable:!0}):n,e));var M,E=ot(()=>{M={}});var Ue=at((Oe,de)=>{E();(function(e){"use strict";var t=.25,n=79,i=2,c=89,p=730,m=365;function u(s){if(!s)return null;var r=new Date(s);return Number.isNaN(r.getTime())?null:Math.floor((Date.now()-r.getTime())/864e5)}function b(s){return!(s&&(s.corrected_date||s.date_correction_verified))}function S(s){var r=String(s||"").replace(/-/g," ").replace(/\s+/g," ").trim();return r==="High"?"severe":r==="Medium High"||r.indexOf("Medium High")===0||r==="Medium"?"moderate":r==="Low"||r==="Medium Low"||r.indexOf("Medium Low")===0?"minor":r||"n/a"}function h(s){return String(s||"")==="High"}function P(s){var r=String(s||"");return r==="Medium High"||r.indexOf("Medium High")===0}function C(s){var r=String(s||"");return r==="High"?8:r==="Medium High"||r.indexOf("Medium High")===0?5:r==="Medium"?3:r==="Medium Low"||r.indexOf("Medium Low")===0?2:r==="Low"?1:0}function $(s){var r={},g,v,f;for(g=0;g<(s||[]).length;g++)v=s[g],f=String(v&&v.activity_id||""),f&&v.activity_date&&!r[f]&&(r[f]=v.activity_date);return r}function T(s,r){if(s&&s.activity_date)return s.activity_date;var g=String(s&&s.activity_id||"");if(!g)return null;if(r&&!Array.isArray(r))return r[g]||null;var v,f;for(v=0;v<(r||[]).length;v++)if(f=r[v],String(f&&f.activity_id||"")===g)return f.activity_date||null;return null}function A(s){return s!=null&&s<=p}function I(s,r,g){var v=C(s);if(!v||!A(r))return 0;var f=r<=m?v:v/2;return g||(f*=t),f}function L(s){return{letter:"\u2014",score:null,cls:"g-Z",label:s,safety:0,inspect:0,capped:!1,patternCapped:!1,uncorrectedHigh:!1}}function D(s,r,g){if(r=r||[],g=g||[],!s)return L("Unknown");var v=String(s.operation_status).toUpperCase()!=="Y"||String(s.temporarily_closed).toUpperCase()==="YES";if(v)return L("Closed / inactive");var f=$(g),x=0,R=!1,U=0,k,V,l,a;for(k=0;k<r.length;k++)V=r[k],l=u(T(V,f)),a=b(V),x-=I(V.standard_risk_level,l,a),A(l)&&h(V.standard_risk_level)&&(U+=1,a&&(R=!0));var _=0,H=0,W=!1;for(k=0;k<g.length;k++){var Y=g[k],K=u(Y.activity_date);if(!(K==null||K>p)){W=!0;var G=String(Y.violation_found||"").toUpperCase();G=G==="Y"||G==="YES",K<=m?G?_-=2:String(Y.activity_type||"").toUpperCase()==="INSPECTION"&&(H+=1):G&&(_-=1)}}_+=Math.min(5,H),W||(_-=5);var J=100+x+_,le=!1,Ce=!1;R&&J>n&&(J=n,le=!0),!R&&U>=i&&J>c&&(J=c,Ce=!0);var ve=Math.max(0,Math.min(100,Math.round(J))),te;return R?te="F":U===0?te="A":te=ve>=80?"B":"C",{letter:te,score:ve,cls:"g-"+te,label:ve+" / 100",safety:Math.round(x),inspect:_,capped:le,patternCapped:Ce,uncorrectedHigh:R}}function O(s){var r=String(s&&s.standard_number_description||"").replace(/\s+/g," ").trim();if(r){var g=r.indexOf(" - ");g!==-1&&(r=r.slice(g+3));var v=r.indexOf(" - ");v!==-1&&(r=r.slice(0,v))}else{if(r=String(s&&s.narrative||"").replace(/\s+/g," ").trim(),!r)return"";var f=r.search(/[.!?]/);f!==-1&&(r=r.slice(0,f))}if(r=r.replace(/\s+/g," ").trim(),r.length>48){var x=r.slice(0,48),R=x.lastIndexOf(" ");r=(R>24?x.slice(0,R):x).replace(/[.,;:]+$/,"")+"\u2026"}return r}function d(s){if(!s)return"";var r=new Date(s);return Number.isNaN(r.getTime())?"":r.toLocaleDateString("en-US",{year:"numeric",month:"short"})}function y(s){var r=null,g=null,v,f,x;for(v=0;v<(s||[]).length;v++)f=s[v],String(f&&f.activity_type||"").toUpperCase()==="INSPECTION"&&(x=u(f.activity_date),x!=null&&(g==null||x<g)&&(g=x,r=f));if(!r)return!1;var R=String(r.violation_found||"").toUpperCase();return R==="N"||R==="NO"}function w(s){if(h(s))return 5;if(P(s))return 4;var r=String(s||"");return r==="Medium"?3:r==="Medium Low"||r.indexOf("Medium Low")===0?2:r==="Low"?1:0}function N(s,r,g){if(!s||s.letter==="\u2014"||s.cls==="g-Z")return"Closed or inactive.";var v=$(g),f=[],x=0,R,U,k,V;for(R=0;R<(r||[]).length;R++)U=r[R],h(U.standard_risk_level)&&(V=T(U,v),k=u(V),A(k)&&(x+=1,b(U)&&f.push({d:U,when:V,age:k})));if(f.length){f.sort(function(H,W){var Y=w(W.d.standard_risk_level)-w(H.d.standard_risk_level);if(Y)return Y;var K=H.age==null?99999:H.age,G=W.age==null?99999:W.age;if(K!==G)return K-G;var J=/Annual Fire Inspection/i.test(String(H.d.standard_number_description||""))?1:0,le=/Annual Fire Inspection/i.test(String(W.d.standard_number_description||""))?1:0;return J-le});var l=f[0],a=O(l.d),_=d(l.when);return a&&_?"Uncorrected severe \xB7 "+a+" cited "+_+".":a?"Uncorrected severe \xB7 "+a+".":_?"Uncorrected severe \xB7 cited "+_+".":"Uncorrected severe."}return x?x+(x===1?" severe violation":" severe violations")+" in the last 24 months":y(g)?"No severe in 24 months \xB7 last inspection clean.":"No severe in 24 months."}function B(s){return/^\d+ severe violations? in the last 24 months$/.test(String(s||""))}var F={CORRECTED_DISCOUNT:t,CORRECTED_HIGH_PATTERN:i,CORRECTED_HIGH_CEILING:c,OPEN_HIGH_CAP:n,daysAgo:u,isUncorrected:b,incidentWhen:T,riskHit:I,gradeOf:D,gradeDriver:N,isScarDriver:B,findingSnippet:O,parentRiskWord:S};typeof de<"u"&&de.exports&&(de.exports=F),e&&(e.daysAgo=u,e.isUncorrected=b,e.incidentWhen=T,e.riskHit=I,e.gradeOf=D,e.gradeDriver=N,e.isScarDriver=B,e.findingSnippet=O,e.parentRiskWord=S)})(typeof globalThis<"u"?globalThis:Oe)});E();E();E();E();var Ae=["Licensed Center","Licensed Child-Care Home","Registered Child-Care Home","Listed Family Home"];var ne="https://childcare.hhs.texas.gov/Public/childcaresearch/",dt="https://childcare.hhs.texas.gov/Public/InspectionAndComplianceHistory";var Tt=300*1e3;function ye(e=M){return(e.PUBLIC_BASE_URL||"http://localhost:3000").replace(/\/$/,"")}function _e(e=M){return!!(e.RESEND_API_KEY&&e.ALERTS_FROM&&e.TOKEN_SECRET)}function ie(e){return`${dt}?operationId=${encodeURIComponent(e)}`}function z(e){return!!(e.ENABLE_SMS==="true"&&_e(e)&&e.TWILIO_ACCOUNT_SID&&e.TWILIO_AUTH_TOKEN&&e.TWILIO_VERIFY_SERVICE_SID&&e.TWILIO_MESSAGING_SERVICE_SID)}function Z(e){return!!(_e(e)&&e.STRIPE_SECRET_KEY&&e.STRIPE_WEBHOOK_SECRET&&e.STRIPE_PRICE_ID)}var X=1,ce=5;var Ie="I agree to receive recurring automated HowSafe daycare updates at this number when new violations appear. Frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help. Consent is optional and is not required to purchase.";function re(e=M){if(!_e(e)||!e.CLERK_PUBLISHABLE_KEY||!e.CLERK_SECRET_KEY||!e.CLERK_SIGN_IN_URL||!e.PUBLIC_BASE_URL)return!1;let t=new URL(e.CLERK_SIGN_IN_URL),n=new URL(e.PUBLIC_BASE_URL);return t.protocol==="https:"&&(n.protocol==="https:"||["localhost","127.0.0.1"].includes(n.hostname))}E();function o(e){return String(e??"").replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[t]||t)}function j(e){let t=e.description||"Search Texas daycare licenses, inspections and violations from Texas HHSC.",n=e.alertsPage?'<a class="rubric-link" href="/">Find a daycare</a>':re(e.env)?'<a class="rubric-link" href="/alerts">My alerts</a>':'<a class="rubric-link" href="/about">How we grade</a>',i=e.jsonLd?`<script type="application/ld+json">${JSON.stringify(e.jsonLd).replace(/</g,"\\u003c")}<\/script>`:"";return`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${o(e.title)}</title>
+  <meta name="description" content="${o(t)}" />
+  <link rel="stylesheet" href="/styles.css" />
+  ${i}
+</head>
+<body>
+  <a href="#content" class="skip">Skip to content</a>
+  <header class="chrome">
+    <div class="wrap chrome-inner">
+      <a class="logo" href="/" aria-label="HowSafe home">
+        <svg width="33" height="35" viewBox="0 0 34 36" fill="none" aria-hidden="true">
+          <path d="M2 12 17 1l15 11v8q0 9-15 15Q2 29 2 20Z" fill="currentColor"/>
+          <path d="M10 18l5 5 10-11" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>HowSafe</a>
+      ${n}
+    </div>
+  </header>
+  <div id="content" tabindex="-1">${e.body}</div>
+  <footer>
+    <div class="wrap site-footer">
+      <span>Source: Texas HHSC</span>
+      <a href="${ne}">Check current license status</a>
+      <a href="/about">How we grade</a>
+    </div>
+  </footer>
+</body>
+</html>`}function pt(){return'<p class="alerts-soon">Email alerts coming soon.</p>'}function Ne(e,t,n){if(n?.removed)return'<p class="muted">Alerts are unavailable because this facility is no longer in Texas records.</p>';if(!re(t))return pt();let i=t??M;return`<p>Get ${z(i)?"email or text alerts":"an email"} when Texas reports a new violation here.</p>
+    <a class="clerk-login" href="/alerts?q=${encodeURIComponent(e)}">Set up alerts for this daycare</a>
+    <small>Follow one daycare free.${Z(i)?" Add four more for $10/month.":""}</small>`}var He={added:"Daycare added to your list.",already:"This daycare is already on your list.",removed:"Daycare removed.",upgrade:"Your free spot is in use. Remove a daycare or upgrade to follow more.",full:"All five spots are in use. Remove a daycare to make room.",unavailable:"This daycare is no longer available.",code:"Check your phone for a verification code.",invalid:"That code did not work. Check the number and try again.",limited:"Too many attempts. Please try again later.",consent:"Enter a valid US mobile number and check the consent box.",sms:"Phone verified. Updates will go to your phone.",email:"Updates will go to your email.",both:"You\u2019ll get both email and text alerts.",returned:"Checking your subscription. Refresh this page if your plan hasn\u2019t updated yet.",failed:"We couldn\u2019t complete that request. Please try again later."};function ut(e,t){return e==="upgrade"&&!Z(t)?'<p class="alert-banner" role="status">Remove a daycare to make room on your list.</p>':!z(t)&&["code","invalid","consent","sms","both"].includes(e)?"":Object.hasOwn(He,e)?`<p class="alert-banner" role="status">${He[e]}</p>`:""}function q(e,t,n="",i=!1,c=""){let p=c?` aria-label="${t} ${o(c)}"`:"";return`<form method="post" action="/alerts/${e}">${n}<button${i?' class="quiet"':""}${p}>${t}</button></form>`}function Pe(e,t){let n=new URL(e.CLERK_SIGN_IN_URL),i=new URL("/alerts",e.PUBLIC_BASE_URL);return t&&i.searchParams.set("q",t),n.searchParams.set("redirect_url",i.toString()),j({title:"Daycare violation alerts | HowSafe",env:e,alertsPage:!0,body:`<main class="wrap alert-hub">
+      <h1>Daycare violation alerts</h1>
+      <p class="alert-lead">${z(e)?"Choose email, text messages or both for new violations at your daycare.":"When Texas reports a new violation at your daycare, we\u2019ll send the details to your verified Google email."}</p>
+      <section class="alert-panel signup">
+        <h2>Follow one daycare free</h2>
+        <p>${t?"After signing in, select Follow next to your daycare.":"Sign in and choose a Texas daycare."} No credit card needed.</p>
+        <a class="clerk-login" href="${o(n.toString())}">Continue with Google</a>
+      </section>
+      ${Z(e)?'<section class="alert-panel"><h2>SafeDaycares Plus</h2><p>Add four more daycares for five total. The $10/month subscription renews until you cancel.</p></section>':""}
+      <p class="alert-note">We check Texas records for new violations every 15 minutes and update the full directory daily.</p>
+    </main>`})}function mt(e,t){if(!z(t))return e.delivery==="email"||e.delivery==="both"?`<p class="alert-note" id="delivery">Email to ${o(e.email)}</p>`:`<section id="delivery" class="alert-panel">
+      <h2>Alerts are paused</h2>
+      <p>Enable email alerts to send new violations to ${o(e.email)}.</p>
+      ${q("email","Enable email alerts")}</section>`;let n=e.delivery==="both",i=n||e.delivery==="sms",c=e.delivery==="paused",p=c?"Texts stopped. Alerts are paused.":i?(n?"Email to "+o(e.email)+" and texts to ":"Text messages to ")+"\u2022\u2022\u2022 "+o(e.phone?.slice(-4)):"Email to "+o(e.email),m=e.verifying?q("verify","Verify and use texts",'<label>Verification code<input inputmode="numeric" name="code" autocomplete="one-time-code" pattern="[0-9]{4,10}" required></label>'):"";return`<section id="delivery" class="alert-panel"><h2>Alert delivery</h2>
+    <p>${p}</p>
+    ${i&&z(t)?q(n?"texts":"both",n?"Texts only":"Also send email","",!0):""}
+    ${c||i?q("email","Email only","",!0):""}
+    ${z(t)?`${m}
+    <details ${c&&!m?"open":""}><summary>${i?"Change mobile number":"Use text messages"}</summary>
+      ${q("phone","Send verification code",`<label>US mobile number<input type="tel" autocomplete="tel" name="phone" placeholder="(512) 555-0123" required></label>
+        <label class="consent"><input type="checkbox" name="consent" value="yes" required><span>${Ie}</span></label>`)}
+      <small>We\u2019ll send one verification code. If you previously replied STOP, reply START to the original number before you verify again.</small>
+    </details>`:""}
+  </section>`}function Le(e){let{env:t,account:n,saved:i,results:c,q:p,page:m,notice:u,updates:b}=e,S=n.paid?ce:X,h=Z(t),P=Math.min(i.length,S),C=i.length>=S,$=h&&!n.paid;function T(w,N){let B=N!==void 0,F=w.operation_number,s=w.operation_name||`Daycare #${F}`,r=w.operation_name?`${s}, operation ${F}`:s,g=`<input type="hidden" name="number" value="${o(F)}"><input type="hidden" name="q" value="${o(p)}"><input type="hidden" name="page" value="${m}">`,v=B?N:i.findIndex(k=>k.operation_number===F),f=v>=S,x="";B?x=q("remove","Remove",g,!0,r):v>=0?x=`<strong>${f?"Paused":"Following"}</strong>`:C||(x=q("add","Follow",g,!1,r));let R=B&&i.length>X?`<span>${f?"Paused":N===0?"Free spot":"Plus"}</span>`:"",U=w.location_address||[w.address_line,w.city].filter(Boolean).join(", ");return`<li><div><a href="/tx/${encodeURIComponent(F)}">${o(s)}</a>
+      <small><span>${o(U||"Texas")}</span><span>Operation #${o(F)}</span>${R}</small></div>
+      ${x}</li>`}let A=w=>`/alerts?q=${encodeURIComponent(p)}&amp;page=${w}#find`,I=m>1?`<p>No more results. <a href="${A(1)}">Back to the first page</a></p>`:"<p>No matches. Try a different name, Texas city or ZIP code.</p>",L=C&&c.slice(0,10).some(w=>!i.some(N=>N.operation_number===w.operation_number)),D=`<section class="alert-panel" id="find">
+    <h2>${i.length?"Find another daycare":"Find your first daycare"}</h2>
+    <form class="alert-search" action="/alerts#find" role="search">
+      <label>Daycare name, Texas city or ZIP code<input name="q" type="search" value="${o(p)}" maxlength="150" required></label>
+      <button>Search</button>
+    </form>
+    ${p&&L?`<p>All spots are in use. <a href="#following">Remove a daycare</a>${$?' or <a href="#plan">upgrade to Plus</a>':""} to follow another.</p>`:""}
+    ${p?c.length?`<ul>${c.slice(0,10).map(w=>T(w)).join("")}</ul>`:I:""}
+    ${p&&(m>1||c.length>10)?`<nav class="alert-title" aria-label="Search pages">
+      ${m>1?`<a rel="prev" href="${A(m-1)}">Previous</a>`:""}
+      ${c.length>10?`<a rel="next" href="${A(m+1)}">Next</a>`:""}
+    </nav>`:""}
+  </section>`,O=i.length?`<section class="alert-panel" id="following">
+    <div class="alert-title"><h2>Daycares you follow</h2><span>${P} of ${S} ${S===1?"spot":"spots"} used</span></div>
+    <ul>${i.map((w,N)=>T(w,N)).join("")}</ul>
+    ${i.length>X?"<small>The first daycare stays free. If Plus ends, the others pause. Remove the first to move the next one into your free spot.</small>":""}
+  </section>`:"",d=h?`<section class="alert-panel" id="plan">
+    <h2>SafeDaycares Plus</h2>
+    ${$?`<p>Add four more daycares for $10/month. Renews each month until you cancel.</p>${q("upgrade","Upgrade with Stripe","",!0)}`:"<p>Follow up to five daycares for $10/month.</p>"}
+    ${n.customer?q("billing",n.paid?"Manage billing or cancel Plus":"Manage billing","",!0):""}
+    ${n.paid?"<small>Removing daycares won\u2019t cancel your subscription.</small>":""}
+  </section>`:"",y=b.length?`<section class="alert-panel">
+    <h2>Recent violations</h2>
+    <ul>${b.map(w=>`<li><div><a href="/tx/${encodeURIComponent(w.number)}">${o(w.name)}</a>
+      <small>${o(w.label)}</small><small>Found ${o(w.date)}</small></div></li>`).join("")}</ul>
+  </section>`:"";return j({title:"My daycare alerts | HowSafe",env:t,alertsPage:!0,body:`<main class="wrap alert-hub">
+      <div class="alert-title"><h1>My daycare alerts</h1>${q("logout","Sign out","",!0)}</div>
+      ${ut(u==="returned"&&n.paid?"":u,t)}
+      ${mt(n,t)}
+      ${!i.length&&!n.paid?"<p>Follow one daycare free.</p>":""}
+      ${O}
+      ${D}
+      ${d}
+      ${y}
+    </main>`})}E();E();var ke=`<svg class="schoolhouse" viewBox="0 0 360 164" fill="none" aria-hidden="true" focusable="false">
+  <circle fill="#edb65c" cx="262" cy="58" r="36"/>
+  <path fill="#bbd8c7" d="M8 150Q85 98 145 110T270 99T360 108V164H8Z"/>
+  <path fill="#87b69d" d="M14 157Q130 128 195 130T290 107Q325 97 360 124V164H14Z"/>
+  <path fill="#547e63" d="M75 164Q189 113 360 141V164Z"/>
+  <g stroke="#214d42" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M98 59q6-4 12 1q3-7 10-7M128 40q5-2 9 2q4-5 9-4"/>
+    <path fill="#fff7df" d="M146 96l36-31 37 31v45h-73z"/>
+    <path fill="#f4dea4" d="M219 96h54v45h-54z"/>
+    <path fill="#bb5e40" d="M182 63h63l36 34h-61z"/>
+    <path stroke-width="5" d="M140 98l42-35 42 35"/>
+    <path fill="#fef4d5" d="M174 65V48h17v22l-9-7z"/>
+    <path fill="#184638" d="M169 49l13-12 14 12z"/>
+    <path d="M182 36V18l18 5-18 6" fill="#c56540"/>
+    <path d="M174 140v-24a9 9 0 0 1 18 0v24" fill="#196358"/>
+    <circle cx="183" cy="92" r="7" fill="#a2c8c4"/>
+    <path fill="#a2c8c4" d="M155 108h10v17h-10zM201 108h10v17h-10zM230 107h12v18h-12zM253 107h12v18h-12z"/>
+    <path d="M155 116h10m36 0h10m19 0h12m11 0h12"/>
+    <path fill="#427659" d="M118 111c-23 4-33-7-27-20-7-8-2-24 12-24 9-16 30-10 32 2 17 0 23 20 10 27 1 9-12 18-27 15Z"/>
+    <path fill="#28644e" d="M304 105c-14-2-23-15-17-26-5-9 0-19 8-21-2-21 24-20 25-2 10 3 14 15 7 21 13 15-3 31-23 28Z"/>
+    <path d="M119 142V82m0 17 12-11m-12 20-13-14m199 42V65m0 32 15-18m-15 7-9-10" stroke-width="3"/>
+    <path d="M64 141h38m-31-6v15m12-15v12m13-12v10m183-19h69m-61-6v16m39-16v14m12-14v16"/>
+  </g>
+  <path fill="#32705a" d="M59 164Q137 125 181 144Q254 127 360 144V164Z"/>
+  <path fill="#eee2bd" d="M174 141h18q44 7 45 23h-38q13-11-25-23Z"/>
+</svg>`;E();var oe={inspections:[25,"Inspections","Percent of dated inspections marked No for violations. A linked violation overrides a clean flag. Only inspections with a known result count."],count:[20,"Violation count","Start at 100 and subtract 20 times the number of violations across all activity types divided by scored inspections. Use a divisor of at least one. Stop at zero."],risk:[35,"Severity","High costs 30, Medium High 15, Medium or unknown 8, Medium Low 4 and Low 2. Subtract the largest penalty from 100, then subtract the sum of remaining penalties divided by scored inspections (minimum divisor one). Stop at zero. Corrected findings count."],reviews:[15,"Parent reviews","One to five stars converts to 0, 25, 50, 75 or 100. Average the values."],reddit:[5,"Public Reddit comments","A human codes each experience as negative (0), mixed (50) or positive (100). Average the values. Comments are opinions."]},ht={HIGH:30,"MEDIUM HIGH":15,MEDIUM:8,"MEDIUM LOW":4,LOW:2},Me=e=>String(e.standard_risk_level||"").toUpperCase().trim().replace(/-/g," ");function De(e,t,n,i=Date.now()){let c=i-63072e6,p=new Map(e.map(a=>[a.activity_id,Date.parse(String(a.activity_date))])),m=a=>a>=c&&a<=i,u=a=>!a.activity_id||!Number.isFinite(p.get(a.activity_id))||p.get(a.activity_id)>i,b=t.filter(a=>!u(a)&&m(p.get(a.activity_id))),S=new Set(b.map(a=>a.activity_id)),h=e.some(a=>m(p.get(a.activity_id))&&/^y(es)?$/i.test(String(a.violation_found))&&!S.has(a.activity_id)),P=e.filter(a=>String(a.activity_type).toUpperCase()==="INSPECTION"&&m(Date.parse(String(a.activity_date)))&&(S.has(a.activity_id)||/^(y(es)?|no?)$/i.test(String(a.violation_found)))),C=P.length,$=b.length,T=P.filter(a=>!S.has(a.activity_id)&&/^no?$/i.test(String(a.violation_found))).length,A=b.filter(a=>Me(a)==="HIGH"),I=A.some(a=>!a.corrected_date&&!a.date_correction_verified),L=t.filter(u).length,D=n.filter(a=>m(Date.parse(a.published))),O=D.flatMap(a=>a.kind==="review"?[(a.stars-1)*25]:[]),d=D.flatMap(a=>a.kind==="reddit"?[{positive:100,mixed:50,negative:0}[a.sentiment]]:[]);function y(a,_,H){let[W,Y]=oe[a];return{name:Y,weight:W,value:_===null?null:Math.max(0,_),detail:H}}let w=(a,_)=>y(a,_.length>=3?_.reduce((H,W)=>H+W,0)/_.length:null,_.length+" eligible"+(_.length<3?" \xB7 3 required":"")),N=Math.max(1,C),B=b.map(a=>ht[Me(a)]??8),F=Math.max(0,...B),s=100-F-(B.reduce((a,_)=>a+_,0)-F)/N,r=[y("inspections",C?100*T/C:null,C?T+" of "+C+" clean":"No scored inspections"),y("count",C||$?100-20*$/N:null,$+" dated"),y("risk",C||$?s:null,A.length+" High"),w("reviews",O),w("reddit",d)],g=r.reduce((a,_)=>a+(_.value===null?0:_.weight),0),v=g?Math.round(r.reduce((a,_)=>a+(_.value??0)*_.weight,0)/g):null,f=I?"High finding with no recorded correction":C?L?"Unmatched or undated finding":A.length?"High finding in the last 24 months":"":"No dated inspection in the last 24 months with a known result",x=I?59:!C||L?79:A.length?89:100,R=v===null?null:Math.min(v,x),U=R===null?"C":R>=90?"A":R>=80?"B":R>=70?"C":R>=60?"D":"F",k=g<100||!C||!!L||h,V=R===null?"Provisional grade \xB7 No scorable evidence":k?"Provisional grade":"HowSafe grade",l=A.length?A.length+" severe violation"+(A.length===1?"":"s")+" in the last 24 months":h?(f?f+". ":"")+"A reported violation has no linked finding":f||$+" violation"+($===1?"":"s")+" in the last 24 months";return{grade:{letter:U,score:R,raw:v,coverage:g,parts:r,reason:f,limit:x,provisional:k,label:V,cls:"g-"+U,uncorrectedHigh:I,missingFinding:h},driver:l}}E();var ae=lt(Ue(),1);var Yt=ae.default.isScarDriver,pe=ae.default.parentRiskWord,We=ae.default.isUncorrected,qt=ae.default.findingSnippet;function Fe(e){return e.raw&&typeof e.raw=="object"?{...e,...e.raw}:e}function ue(e,t,n){let i=De(t.map(Fe),n.map(Fe),e.community??[]);return e.removed_from_source&&(i.driver="Archived record. "+i.driver,i.grade.label="Historical grade"),i}E();function be(e){return e.removed_from_source?"No longer listed":e.temporarily_closed?.toUpperCase()==="YES"?"Temporarily closed":e.operation_status==="Y"?"Open":e.operation_status==="N"?"Inactive":"Unknown"}var Jt=Ae.map((e,t)=>`$${t+1}`).join(",");function we(e){let t=null,n=-1/0,i=Date.now();for(let c of e){if(String(c.activity_type||"").toUpperCase()!=="INSPECTION")continue;let p=Date.parse(c.activity_date||"");!Number.isFinite(p)||p>i||p>n&&(n=p,t=c)}return t}function me(e){if(!e)return"\u2014";let t=e instanceof Date?e:new Date(e);return Number.isNaN(t.getTime())?String(e):t.toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"})}function Ye(e){return String(e.zipcode||"").replace(/\s+/g," ").trim().slice(0,5)}function Be(e,t="\u2014"){let n=String(e??"").split(",").map(i=>i.trim()).filter(Boolean);return n.length?n.join(", "):t}function ft(e,t){let n=String(e||"").replace(/\s+/g," ").trim();return!t||n.includes(t)?n:n?`${n}${/\bTX$/i.test(n)?" ":", "}${t}`:t}function gt(e){let t=String(e||"");return t==="High"?"risk High":t.indexOf("Medium High")!==-1?"risk mh":"risk"}function qe(e,t){let n=t?`<span class="inspection-date">Last inspection ${o(me(t.activity_date))}</span>`:"";return`<p class="grade-driver${t?"":" limited-record"}">${o(e)}${n}</p>`}function Ve(e,t){let n=e.length-3;return e.slice(0,3).join("")+(n>0?`<details><summary>Show ${n} more ${t}</summary>${e.slice(3).join("")}</details>`:"")}function se(e,t){let n=new URLSearchParams;return e&&n.set("q",e),t>1&&n.set("page",String(t)),n.size?"?"+o(n.toString()):""}function je(e){let{q:t,page:n=1,offset:i=0,hasNext:c=!1}=e,p=e.rows.length,m=p===1?`Result ${i+1}`:`Showing ${i+1}\u2013${i+p}`,u=c||n>1?m:`${p} ${p===1?"match":"matches"}`,b=c||n>1?`
+    <nav class="search-pages" aria-label="Search results pages">
+      ${n>1?`<a rel="prev" href="/${se(t,n-1)}">\u2190 Previous</a>`:""}
+      <span>Page ${n}</span>
+      ${c?`<a rel="next" href="/${se(t,n+1)}">Next \u2192</a>`:""}
+    </nav>`:"",S=n>1?`<h2>No more results</h2><a href="/${se(t,1)}">Back to the first page</a>`:`<h2>${t?`No Texas matches for \u201C${o(t)}\u201D`:"No Austin records to show"}</h2>
+       <p>We cover Texas only. Try part of the daycare name, a city or a five-digit ZIP code.</p>
+       <a href="${ne}">Search the official Texas directory \u2197</a>`,h=e.rows.map(({facility:$,inspections:T,violations:A})=>{let{grade:I,driver:L}=ue($,T,A),D=I.uncorrectedHigh?'<div class="high-word">High-risk violation with no recorded correction date</div>':"",O=$.operation_name||`Daycare #${$.operation_number}`,d=`TX ${Ye($)}`.trim(),y=[$.city,d].filter(Boolean).join(", "),w=be($),N=I.raw===null,B=N?"Placeholder":I.provisional?"Provisional":"Grade",F=we(T.map(s=>({...s,...s.raw})));return`<article class="card">
+        <div class="card-main">
+          <h2>${o(O)}</h2>
+          <div class="file-kicker">
+            <span>${o(y)}</span>
+            ${$.operation_type?`<span>${o($.operation_type)}</span>`:""}
+            <strong class="${w==="Open"?"operating":"check-status"}">${o(w)}</strong>
+          </div>
+          ${D}
+        </div>
+        <div class="directory-grade" role="img" aria-label="${N?"C is a placeholder":o(I.label+" "+I.letter)}">
+          <span class="grade-tile ${I.cls}${N?" no-evidence":""}">${I.letter}</span>
+          ${B}
+        </div>
+        ${qe((N?"No scorable evidence. ":"")+L,F)}
+        <a class="learn" href="/tx/${encodeURIComponent($.operation_number)}${se(t,n)}" aria-label="View record for ${o(O)}, ${o(y)}, number ${o($.operation_number)}">View record</a>
+      </article>`}).join(""),P=e.error?`<div class="err" role="alert">${o(e.error)}</div>`:"",C=`
+  <main class="wrap directory">
+    <section class="search-block">
+      ${ke}
+      <h1>Find a Texas daycare</h1>
+      <form class="search" role="search" method="get" action="/">
+        <label for="q">Daycare name, city or ZIP code</label>
+        <div class="search-pill">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <input id="q" name="q" type="search" enterkeyhint="search" value="${o(t)}" />
+          <button type="submit">Search</button>
+        </div>
+      </form>
+      ${re(e.env)?'<a class="alert-callout" href="/alerts">Get free email alerts for one daycare</a>':""}
+    </section>
+    ${P||(p?`
+      <div class="result-meta">
+        <strong>${t?"":"Austin, "}${o(!t&&c?u.toLowerCase():u)}</strong>
+        <a href="/about">How we grade</a>
+      </div>
+      <p class="grade-note">HowSafe grades are independent of Texas HHSC. Provisional grades use limited data.</p>
+      <div class="list-pane">${h}</div>${b}`:`<section class="empty-search">${S}</section>`)}
+  </main>`;return j({title:"How Safe Is My Daycare?",body:C,env:e.env})}function Ke(e){let{facility:t}=e,n=e.inspections.map(l=>({...l,...l.raw})),i=e.violations.map(l=>({...l,...l.raw})),c=Date.now(),p=new Map(n.map(l=>[l.activity_id,l.activity_date])),m=l=>l.activity_id?Date.parse(p.get(l.activity_id)||""):NaN,u=l=>m(l)<=c,b=new Set(i.filter(u).map(l=>l.activity_id)),S=i.filter(l=>String(l.standard_risk_level).trim().toUpperCase()==="HIGH"&&!u(l)).length,{grade:h,driver:P}=ue(t,e.inspections,e.violations),C=!!t.removed_from_source,$=C?"g-closed":h.cls,T=Ye(t),A=ie(t.operation_id),I=we(n),L=l=>/^y(es)?$/i.test(l||"")?"Yes":/^no?$/i.test(l||"")?"No":o(l||"Not listed"),D=h.missingFinding,O=l=>l&&Number.isFinite(Date.parse(l))?o(me(l)):"not listed",d=l=>{let a=L(l.violation_found);return b.has(l.activity_id)&&a!=="Yes"?"Violation linked to this activity":`Violation found? ${a}`},y=n.length?Ve(n.map(l=>`<div class="activity-row">
+            <strong>${o(l.activity_type||"Activity")}</strong>
+            <span>${O(l.activity_date)}${Date.parse(l.activity_date||"")>c?" (future date)":""}</span>
+            <span>${d(l)}</span>
+          </div>`),n.length===4?"activity":"activities"):'<p class="muted">The public file lists no inspection history for this daycare.</p>',w=i.length?Ve([...i].sort((l,a)=>(m(a)||0)-(m(l)||0)).map(l=>{let a=We(l),_=String(l.standard_risk_level||"").trim().toLowerCase().replace(/-/g," ").replace(/\b\w/g,W=>W.toUpperCase()),H=_?pe(_):"Unrated";return`<article class="record-finding">
+              <div class="finding-head">
+                <h3>${o(l.standard_number_description||"Standard not listed")}</h3>
+                <span class="${gt(_)}">${o(H.toUpperCase())}</span>
+              </div>
+              <p class="record-meta"><span>Activity date ${O(p.get(l.activity_id??""))}</span>
+                <span>State risk level ${o(l.standard_risk_level||"not listed")}</span>
+                ${u(l)?"":"<strong>Excluded from counts due to a missing or future date</strong>"}</p>
+              ${l.narrative?`<p>${o(l.narrative)}</p>`:""}
+              <p class="record-meta${a&&H==="severe"?" missing-correction":""}">
+                <span>Corrected at inspection? ${L(l.corrected_at_inspection)}</span>
+                <span>Correction date ${O(l.corrected_date)}</span>
+                <span>Verification date ${O(l.date_correction_verified)}</span>
+              </p>
+            </article>`}),i.length===4?"finding":"findings"):D?"":'<p class="muted">The available records list no findings. Check the inspection history below.</p>',N={"@context":"https://schema.org","@type":"ChildCare",name:t.operation_name,url:`${ye(e.env)}/tx/${encodeURIComponent(t.operation_number)}`,sameAs:A,address:{"@type":"PostalAddress",streetAddress:t.address_line||t.location_address,addressLocality:t.city,addressRegion:"TX",postalCode:T,addressCountry:"US"}},B=C?`<div class="removed-banner" role="status">No longer in Texas records. Last seen ${o(me(t.last_seen))}. Last known record below.</div>`:"",F=Ne(t.operation_number,e.env,{removed:C}),s=h.raw===null,r=s?"Provisional grade":h.label,g=s?"No score":`<span class="record-sr">${h.letter}</span> ${h.score} out of 100`,v=h.parts.filter(l=>l.value===null).map(({name:l})=>l.charAt(0).toLowerCase()+l.slice(1)),f=new Intl.ListFormat("en-US").format(v),x=s?"C is a placeholder. There is too little evidence to assess care quality or give a score.":v.length?`Available sources cover ${h.coverage}% of the usual weight. We had too little evidence to include ${o(f)}.`:"All five sources contributed.",R=S?`<p class="missing-correction">${S===1?"One severe finding has":S+" severe findings have"} no valid activity date. Check the findings below.</p>`:"",U="";if(h.reason&&h.raw!==null){let l=h.uncorrectedHigh?"A severe finding has no correction or verification date.":P.endsWith(h.reason)?"":o(h.reason)+".",a=h.raw>h.limit?`This limits the score to ${h.limit}, down from a weighted score of ${h.raw}.`:`The weighted score of ${h.raw} is within the ${h.limit}-point limit.`;U=`<p class="score-limit">${l} ${a}</p>`}let k=h.parts.map(({name:l,detail:a,weight:_,value:H})=>{let W=H===null?0:_*100/h.coverage,Y=H===null?'<span aria-hidden="true">\u2014</span><span class="record-sr">Unavailable</span>':Number(H.toFixed(1)),K=H===null&&(l===oe.count[1]||l===oe.risk[1])?"Too little evidence":a.replace(" \xB7 ",", ");return`<tr>
+        <th scope="row">${o(l)}<small>${o(K)}</small></th>
+        <td>${_}%</td><td>${Number(W.toFixed(2))}%</td>
+        <td${H===null?' class="muted"':""}>${Y}</td>
+      </tr>`}).join(""),V=`
+  <div class="wrap">
+    <main class="page provider-record">
+      <p class="crumb"><a href="/${se(e.q||"",e.page||1)}">Back to results</a></p>
+      ${B}
+      <header>
+        <h1>${o(t.operation_name||"Facility")}</h1>
+        <p>${o(ft(t.location_address||t.address_line,T)||"Address not listed")}</p>
+        <p class="record-meta">
+          <strong>${o(be(t))}</strong>
+          <span>${o(t.operation_type||"Texas operation")} #${o(t.operation_number)}</span>
+        </p>
+        <div class="record-meta">
+          <a class="official-bar" href="${o(A)}" target="_blank" rel="noopener">Open the official HHSC file</a>
+          ${!C&&t.last_seen?`<span>Record checked ${o(me(t.last_seen))}</span>`:""}
+        </div>
+      </header>
+      <section class="record-score">
+        <div class="record-result">
+          <span class="grade-tile ${$}${s?" no-evidence":h.provisional?" provisional":""}" aria-hidden="true">${h.letter}</span>
+          <div>
+            <h2>${o(r)} <span class="record-points">${g}</span></h2>
+            ${qe(P,I)}
+          </div>
+        </div>
+        ${R}
+        ${U}
+        <p>${x}</p>
+        <p class="muted">Texas HHSC does not assign these grades.</p>
+        <details>
+          <summary>See the score breakdown</summary>
+          <table>
+            <caption>Scores out of 100 over 730 days. \u201CUsed\u201D is the weight after excluding missing sources. Values are rounded for display. A dash means no score is available.</caption>
+            <thead><tr><th scope="col">Source</th><th scope="col">Usual</th><th scope="col">Used</th><th scope="col">Score</th></tr></thead>
+            <tbody>${k}</tbody>
+          </table>
+        </details>
+        <a href="/about">How we grade daycares</a>
+      </section>
+      <section class="alert-panel"><h2>Email alerts</h2>${F}</section>
+      <section class="record-section">
+        <h2>Findings</h2>
+        ${D?"<p>An activity reports a violation, but its finding details are missing. Check the official file.</p>":""}
+        ${i.length?'<p class="muted">A correction date and state verification are separate. If a date is missing, ask the daycare what changed.</p>':""}
+        ${w}
+      </section>
+      <section class="record-section">
+        <h2>Inspections</h2>
+        <p class="muted">This history also includes reports and assessments. Only inspections with a known result count toward the inspection score.</p>
+        ${y}
+      </section>
+      <section class="record-section">
+        <h2>License details</h2>
+        <div class="record-facts">
+          <p>Capacity ${o(t.total_capacity||"not listed")}</p>
+          <p>Ages ${o(Be(t.licensed_to_serve_ages,"not listed"))}</p>
+          <p>Hours ${o(t.hours_of_operation||"not listed")} ${o(Be(t.days_of_operation,""))}</p>
+          <p>Adverse action? ${L(t.adverse_action)}</p>
+          <p>Corrective action? ${L(t.corrective_action)}</p>
+        </div>
+      </section>
+    </main>
+  </div>`;return j({title:`${t.operation_name||"Facility"} \xB7 How Safe Is My Daycare?`,jsonLd:N,body:V,env:e.env})}function Ge(e=M){let t=`
+  <div class="wrap">
+    <main class="page grade-guide">
+      <p class="crumb"><a href="/">Find a Texas daycare</a></p>
+      <h1>How daycare grades work</h1>
+      <p>We use the last 730 days of Texas records and eligible parent feedback. Texas HHSC does not issue these grades. A grade cannot predict safety or tell you whether a daycare is open.</p>
+
+      <section class="record-section">
+        <h2>When evidence is limited</h2>
+        <p><strong>Provisional grade</strong> means a source is missing, no inspection could be scored, an activity reports a violation without finding details, or a finding has no valid matching activity date. An inspection that reports a violation counts against the inspection score. Only published, dated findings contribute to the violation count and severity. Even an A can be provisional.</p>
+        <p><strong>A provisional C with no score</strong> is a placeholder. We have too little information to assess this daycare.</p>
+      </section>
+
+      <section class="record-section">
+        <h2>Texas grading formula (v1)</h2>
+        <p>Each source can earn up to 100 points. The percentages show the usual weights when all five sources are available.</p>
+        <dl class="grade-rules">${Object.values(oe).map(([n,i,c])=>`<div><dt>${o(i)} <span>${n}%</span></dt><dd>${o(c)}</dd></div>`).join("")}</dl>
+      </section>
+
+      <section class="record-section">
+        <h2>From points to letters</h2>
+        <p>Multiply each available score by its weight. Add those results and divide by the total available weight. We exclude missing sources from both steps. We round the result to the nearest whole point, with halves rounded up.</p>
+        <p><strong>Example.</strong> Three of four inspections found no violations. The fourth found one Medium violation. Without eligible parent feedback, the scores are 75 for inspections, 95 for count and 92 for severity. The available weights add up to 80%.</p>
+        <p class="grade-example">(25 \xD7 75 + 20 \xD7 95 + 35 \xD7 92) \xF7 80 = 87.4375</p>
+        <p>That rounds to 87, a provisional B. A starts at 90, B at 80, C at 70 and D at 60. Below 60 is F.</p>
+        <h3>What can limit a score?</h3>
+        <p>We apply the lowest applicable limit after rounding, before assigning a letter.</p>
+        <ul>
+          <li><strong>59 (F)</strong> if a High finding in the scoring period has neither a correction date nor a verification date.</li>
+          <li><strong>79 (C)</strong> if no inspection could be scored or a finding has a missing, unmatched or future activity date.</li>
+          <li><strong>89 (B)</strong> if any High finding falls in the scoring period, even if corrected.</li>
+        </ul>
+      </section>
+
+      <section class="record-section">
+        <h2>Where the data comes from</h2>
+        <p>Our daily refresh checks Texas HHSC\u2019s public records for <a href="https://data.texas.gov/d/bc5r-88dy">daycares</a>, <a href="https://data.texas.gov/d/m5q4-3y3d">inspections and investigations</a> and <a href="https://data.texas.gov/d/tqgd-mf4x">violations</a>. Each daycare page links to its official file on <a href="${o(ne)}" target="_blank" rel="noopener">Search Texas Child Care</a>.</p>
+        <h3>Findings and corrections</h3>
+        <p>We use the date of the linked activity, including reports and assessments. We exclude findings with missing or future dates from counts. If we have neither a scored inspection nor a dated violation in the period, we omit count and severity.</p>
+        <p>We call High findings severe, Medium High and Medium findings moderate, and Medium Low and Low findings minor. Each finding also shows the state\u2019s original risk level.</p>
+        <p>The state records correction and verification dates separately. A missing verification date alone does not mean a problem remains open.</p>
+        <h3>Reviews and public Reddit comments</h3>
+        <p>We use only approved feedback matched to the daycare\u2019s location. We exclude duplicates and count one item per person in each source. Reviews and Reddit comments each need at least three distinct contributors in the scoring period. Otherwise that source shows as unavailable.</p>
+        <p>These opinions are separate from state findings. Check the official file for current details and ask the daycare about corrections.</p>
+      </section>
+    </main>
+  </div>`;return j({title:"How daycare grades work \xB7 How Safe Is My Daycare?",body:t,env:e})}E();var vt=[["Acorn & Finch Preschool","Austin","78704"],["Bluebonnet Bay Learning House","Austin","78704"],["Cedar Kite Child Care","Austin","78745"],["Dandelion Grove School","Austin","78701"],["Elm & Otter Early Learning","Austin","78745"],["Firefly Orchard Day School","Austin","78731"],["Golden Wren Preschool","Austin","78704"],["Juniper Boat Daycare","Austin","78702"],["Little Pecan Trail","Austin","78701"],["Moonseed Schoolhouse","Austin","78702"],["Painted Sky Playhouse","Austin","78704"],["Tiny Lantern Grove","Austin","78731"],["Cloudberry Learning House","Dallas","75201"],["Sprout & Sparrow Preschool","Houston","77002"],["Sunbeam Harbor Daycare","San Antonio","78205"],["Wren & Willow Play School","Fort Worth","76102"]],Q=e=>new Date(Date.now()-e*864e5).toISOString();function $e(e,t,n){let i=String(e.inspections.length+1),c=e.facility.operation_id;if(e.inspections.unshift({activity_id:i,operation_id:c,activity_date:Q(t),activity_type:"Inspection",violation_found:n?"Y":"N",raw:{}}),!n)return;let p=t>0&&n!=="High",m=n==="High"?"Playground gate did not latch.":t?"Emergency drill log was incomplete.":"The first aid kit was missing supplies.";e.violations.unshift({non_compliance_id:i,activity_id:i,operation_id:c,standard_risk_level:n,standard_number_description:n==="High"?"Outdoor safety":t?"Emergency planning":"First aid supplies",narrative:m,corrected_at_inspection:p?"Y":"N",corrected_date:p?Q(t):null,date_correction_verified:p?Q(t-3):null,raw:{}})}function yt([e,t,n],i){let c=String(900001+i),p=100+i+" Example Grove",m={facility:{operation_number:c,operation_id:"fictional-"+c,operation_name:e,operation_type:i%4===3?"Licensed Child-Care Home":"Licensed Center",operation_status:"Y",temporarily_closed:i===5?"YES":"NO",address_line:p,location_address:p+", "+t+", TX "+n,city:t,county:null,zipcode:n,phone_number:null,total_capacity:i%4===3?"10":"72",licensed_to_serve_ages:"Infants,Toddlers,Pre-K",hours_of_operation:"7:30 am to 5:30 pm",days_of_operation:"Mon,Tue,Wed,Thu,Fri",type_of_issuance:null,issuance_date:Q(900),adverse_action:"NO",corrective_action:"NO",website_address:null,source_url:null,raw:{},content_hash:"demo",removed_from_source:!1,last_seen:Q(0),community:[]},inspections:[],violations:[]};if(i===3)return m;for(let u of[510,340,155,15])$e(m,u+i,u===15?[void 0,"Low","High","Medium"][i%4]:void 0);if(i%2===0)for(let u=0;u<3;u++){let b={published:Q(45+u),contributorKey:String(u)};m.facility.community.push({...b,url:`https://example.test/${c}/review/${u}`,sourceId:"star"+u,kind:"review",stars:u===2?4:5},{...b,url:`https://www.reddit.com/r/fictional_daycare_demo/comments/demo${c}/sample/democomment${u}/`,sourceId:"post"+u,kind:"reddit",sentiment:u===2?"mixed":"positive"})}return m}function ze(){return vt.map(yt)}E();E();function _t(e,t={}){switch(e){case"new_violation":{let n=pe(t.standard_risk_level);return n==="severe"?"New severe finding":n==="moderate"?"New moderate finding":n==="minor"?"New minor finding":"New finding"}case"violation_corrected":return"Finding corrected";case"license_status_changed":return"License status changed";case"new_inspection":return"New inspection";case"facility_removed":return"No longer in Texas records";default:return"File update"}}var he="color:#125746;text-decoration:underline",bt="display:inline-block;padding:12px 18px;background:#125746;color:#fff;border-radius:8px;font-weight:600;text-decoration:none";function Je(e,t){let n=e.length===1,i=n?"New Texas daycare violation":`${e.length} new Texas daycare violations`,c=n?"We found a new violation at a daycare you follow.":`We found ${e.length} new violations in the Texas records you follow.`,p=e.map(u=>{let b=u.payload??{},S=_t("new_violation",b),h=String(b.standard_number_description||"").trim(),P=String(u.operation_number),C=u.operation_name||`Daycare #${P}`,$=o(t.recordHref(P)),T=u.operation_id?o(ie(String(u.operation_id))):"";return`<div style="padding:20px 0;border-top:1px solid #d5e1dc">
+      <h2 style="margin:0 0 10px;font:700 ${n?25:19}px/1.25 Arial,sans-serif;color:#163c34">${o(C)}</h2>
+      <strong>${o(S)}</strong>
+      ${h?`<p style="margin:4px 0 0">${o(h)}</p>`:""}
+      <p style="margin:16px 0 0"><a href="${$}" style="${n?bt:he}">View daycare record</a>
+      ${T?`<br><a href="${T}" style="${he};display:inline-block;margin-top:12px">Read the official Texas record</a>`:""}</p>
+    </div>`}).join(""),m=`<div lang="en" style="margin:0 auto;max-width:560px;background:#fff;color:#243e37;font:16px/1.5 Arial,sans-serif;overflow-wrap:anywhere">
+    <div style="padding:24px 20px">
+      <p style="margin:0;color:#125746;font-size:18px;font-weight:700">SafeDaycares</p>
+      <h1 style="margin:8px 0 20px;font:400 16px/1.5 Arial,sans-serif;color:#405b54">${c}</h1>
+      ${p}
+      <div style="border-top:1px solid #d5e1dc;color:#465f58;font-size:14px;padding-top:16px">
+        <p style="margin:0 0 12px">Texas may publish findings after an inspection. Check the state record for dates and corrections.</p>
+        <a style="${he};display:inline-block;padding:8px 16px 8px 0" href="${o(t.manageHref)}">Manage alerts</a>
+        <a style="${he};display:inline-block;padding:8px 0" href="${o(t.unsubscribeHref)}">Unsubscribe</a>
+      </div>
+    </div>
+  </div>`;return{subject:i,html:m}}function Se(e){if(!e.startsWith("/")||e.startsWith("//")||/[\\\u0000-\u001f]/.test(e))throw new Error("Preview links must stay inside the demo");return e}function Ze({name:e="Example Grove Learning Center",number:t="demo-101",risk:n="Medium",description:i="Playground equipment must be checked for damage before each use.",to:c="parent@example.test",recordHref:p=`/tx/${encodeURIComponent(t)}`,manageHref:m="/alerts",unsubscribeHref:u="/unsubscribe"}={}){return{from:"SafeDaycares <alerts@example.test>",to:c,...Je([{operation_number:t,operation_name:e,payload:{standard_risk_level:n,standard_number_description:i}}],{recordHref:()=>Se(p),manageHref:Se(m),unsubscribeHref:Se(u)})}}var Ee="parent@example.test",wt={CLERK_SIGN_IN_URL:"https://preview.invalid/google",CLERK_PUBLISHABLE_KEY:"demo",CLERK_SECRET_KEY:"demo",TOKEN_SECRET:"demo",RESEND_API_KEY:"demo",ALERTS_FROM:"demo@example.test",STRIPE_PRICE_ID:"demo",STRIPE_SECRET_KEY:"demo",STRIPE_WEBHOOK_SECRET:"demo"};function Re(){return{rows:ze(),signedIn:!1,paid:!1,saved:[],updates:[]}}function ee(e,t,n=""){return`<form method="post" action="${e}">${n}<button>${o(t)}</button></form>`}var $t='<aside class="demo-notice">Demo only. Fictional records. No charges or emails. <a href="/demo">Demo controls</a></aside>',fe='<p><a href="/alerts">My alerts</a></p>';function Xe(e,t){let n=t.base||"http://127.0.0.1:4173",i={...wt,PUBLIC_BASE_URL:n},c=d=>({html:d.replace("<body>","<body>"+$t),status:200}),p=(d,y)=>c(j({env:i,title:d,body:`<main class="wrap alert-hub"><h1>${o(d)}</h1><section class="alert-panel">${y}</section></main>`})),m=d=>({redirect:d}),{args:u}=t,b=String(u.q||"").trim().slice(0,150),S=Math.max(1,Math.min(100,parseInt(u.page,10)||1)),h=new URLSearchParams;b&&h.set("q",b),S>1&&h.set("page",String(S));let P=h.size?"?"+h:"",C=`<input type="hidden" name="q" value="${o(b)}"><input type="hidden" name="page" value="${S}">`,$=e.rows.filter(({facility:d})=>b?[d.operation_name,d.city,d.zipcode,d.operation_number].some(y=>y?.toLowerCase().includes(b.toLowerCase())):d.city==="Austin"),T=d=>e.rows.find(y=>y.facility.operation_number===d),A=e.paid?ce:X,I=e.saved.map(T).filter(d=>!!d),L=I.slice(0,A),D=e.updates[0],O=L.length?`<section class="alert-panel">
+    <h2>Try an email alert</h2>
+    <p>Add a fictional finding to a daycare you follow, then review the email without sending it.</p>
+    ${ee("/demo/violation","Simulate new violation",`<label>Daycare <select name="number">${L.map(({facility:d})=>`<option value="${d.operation_number}">${o(d.operation_name)}</option>`).join("")}</select></label>`)}
+    ${D?'<p><a href="/demo/email">View latest email</a></p>':""}</section>`:"";if(t.method==="GET"){if(t.path==="/"){let d=6*(S-1);return c(je({env:i,q:b,page:S,offset:d,hasNext:$.length>d+6,rows:$.slice(d,d+6)}))}if(t.path==="/about")return c(Ge(i));if(t.path.startsWith("/tx/")){let d=T(t.path.slice(4));if(d)return c(Ke({env:i,q:b,page:S,...d}).replace(/<a class="official-bar"[^>]+>[^<]+<\/a>/,"<span>Fictional record</span>"))}if(t.path==="/demo")return p("Demo controls",`<p>Try <a href="/?q=Austin">Austin</a>, <a href="/?q=78704">78704</a> or <a href="/tx/900001">Acorn &amp; Finch Preschool</a>.</p>
+        <p><a href="/alerts">${e.signedIn?"My alerts":"Try Google sign-in"}</a></p>
+        ${e.signedIn?O||"<p>Follow a daycare to simulate a violation.</p>":""}
+        ${ee("/demo/reset","Reset demo")}`);if(t.path==="/alerts"){if(!e.signedIn)return c(Pe(i,b).replace(/href="https:\/\/preview\.invalid\/google[^"]*"/,()=>`href="/demo/google${o(P)}"`));let d=10*(S-1);return c(Le({env:i,q:b,page:S,account:{id:"demo",email:Ee,paid:e.paid,customer:e.paid,delivery:"email",verifying:!1,phone:null},saved:I.map(y=>y.facility),updates:e.updates,notice:String(u.notice||""),results:b?$.slice(d,d+11).map(y=>y.facility):[]}).replace("</main>",O+"</main>"))}if(t.path==="/demo/google")return p("Demo Google account",`<p>This local sign-in uses a fictional parent. No Google account is connected.</p>
+      ${ee("/demo/google","Continue as "+Ee,C)}<p><a href="/alerts${o(P)}">Cancel</a></p>`);if(t.path==="/demo/email"&&e.signedIn&&D){let d=Ze({name:D.name,number:D.number,risk:"Medium",description:D.label,to:Ee,unsubscribeHref:"/unsubscribe"});return p("Email preview",`<p>From ${o(d.from)}<br>To ${o(d.to)}</p>
+        <h2>${o(d.subject)}</h2>${d.html}`)}if(t.path==="/unsubscribe"&&e.signedIn)return p("Stop email alerts?",`<p>This removes every daycare you follow. Your plan stays the same.</p>
+        ${ee("/unsubscribe","Unsubscribe from all alerts")}${fe}`)}if(t.method==="POST"){if(t.path==="/demo/reset")return Object.assign(e,Re()),m("/");if(t.path==="/demo/google")return e.signedIn=!0,m("/alerts"+P);if(!e.signedIn)return m("/alerts");if(t.path==="/alerts/logout")return e.signedIn=!1,m("/alerts");if(t.path==="/alerts/add"||t.path==="/alerts/remove"){let d=T(u.number),y="unavailable";return d&&t.path.endsWith("/remove")?(e.saved=e.saved.filter(w=>w!==u.number),y="removed"):d&&(e.saved.includes(u.number)?y="already":e.saved.length>=A?y=e.paid?"full":"upgrade":(e.saved.push(u.number),y="added")),h.set("notice",y),m("/alerts?"+h)}if(t.path==="/alerts/upgrade"||t.path==="/alerts/billing"){let d=new URL(t.referer||n,n),y=`<input type="hidden" name="q" value="${o(d.searchParams.get("q"))}">`;return e.paid?p("Manage demo plan",`<p>Canceling Plus pauses all but the first daycare immediately in this demo.</p>
+        ${ee("/demo/cancel","Cancel Plus",y)}${fe}`):p("Demo checkout",`<p>SafeDaycares Plus covers five daycares for $10 per month. No card or charge in this demo.</p>
+        ${ee("/demo/upgrade","Confirm demo upgrade",y)}${fe}`)}if(t.path==="/demo/upgrade"||t.path==="/demo/cancel")return e.paid=t.path==="/demo/upgrade",m("/alerts"+P);if(t.path==="/demo/violation"){let d=T(u.number);if(!d||!L.includes(d))return m("/alerts");$e(d,0,"Medium");let y=d.facility;return e.updates.unshift({name:y.operation_name,number:y.operation_number,label:d.violations[0].narrative,date:new Date().toLocaleDateString("en-US",{dateStyle:"medium"})}),m("/demo/email")}if(t.path==="/unsubscribe")return e.saved=[],e.updates=[],p("You\u2019re unsubscribed",`<p>All daycares were removed. Your plan is unchanged.</p>${fe}`)}return{...p("Page unavailable",'<a href="/">Find a Texas daycare</a>'),status:404}}var St=Re(),Et=document.body.dataset.start||"/",Rt="http://127.0.0.1:4173",xe=()=>location.hash.slice(1)||Et;function Qe(e){e===xe()?ge():location.hash=e}function ge(e){let t=new URL(e?.getAttribute("action")||xe(),Rt),n=t.searchParams;if(e&&new FormData(e).forEach((m,u)=>{typeof m=="string"&&n.set(u,m)}),e?.method==="get"){t.search=n.toString(),Qe(t.pathname+t.search+t.hash);return}let i=Xe(St,{method:e?"POST":"GET",path:t.pathname,referer:xe(),args:Object.fromEntries(n)});if("redirect"in i)return Qe(i.redirect);let c=new DOMParser().parseFromString(i.html,"text/html");document.title=c.title+" (preview)";for(let m of c.querySelectorAll('a[href^="/"]'))m.setAttribute("href","#"+m.getAttribute("href"));document.body.replaceChildren(...c.body.childNodes),document.querySelector("#content")?.focus({preventScroll:!0});let p=t.hash?document.getElementById(t.hash.slice(1)):null;p?p.scrollIntoView():window.scrollTo(0,0)}document.addEventListener("submit",e=>{e.preventDefault(),e.target instanceof HTMLFormElement&&ge(e.target)});document.addEventListener("click",e=>{if(!(e.target instanceof Element))return;let n=e.target.closest("a")?.getAttribute("href");if(!n?.startsWith("#")||n.startsWith("#/"))return;e.preventDefault();let i=document.getElementById(n.slice(1));i?.focus({preventScroll:!0}),i?.scrollIntoView()});window.addEventListener("hashchange",()=>ge());ge();})();
+</script></body></html>

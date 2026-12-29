@@ -3,7 +3,6 @@ import { migrate } from "./migrate.js";
 import {
   assertAlertSecrets,
   DATASETS,
-  DAYCARE_TYPES,
   daycareTypeWhere,
   MARK_REMOVED_MIN_RATIO,
   REFRESH_LOCK,
@@ -11,10 +10,48 @@ import {
 } from "./config.js";
 import { paginateByIds, paginateSoda, type FetchLike, type SleepFn } from "./soda.js";
 import { planFacilityRemoved } from "./diff.js";
-import { insertEvents, markMissing, upsertFacilities, upsertInspections, upsertViolations } from "./upsert.js";
+import {
+  insertEvents,
+  markMissing,
+  upsertFacilities,
+  upsertInspections,
+  upsertViolations,
+} from "./upsert.js";
 import { sendAlertDigest } from "./alerts.js";
 
+// Texas exposes the publisher's revision as epoch seconds. A failed metadata
+// check must never prevent the daily full import or clear pending deliveries.
+async function publicationRevision(): Promise<number | null> {
+  try {
+    const response = await fetch("https://data.texas.gov/api/views/" + DATASETS.nonCompliance + ".json", {
+      signal: AbortSignal.timeout(12000),
+    });
+    if (response.ok) {
+      const value = Number((await response.json()).rowsUpdatedAt);
+      if (Number.isSafeInteger(value) && value > 0) return value;
+    }
+  } catch {
+    /* full refresh still runs at the daily boundary */
+  }
+  console.warn("Texas violation publication metadata unavailable");
+  return null;
+}
+
+export function dueForImport(
+  last: Date | undefined,
+  previous: number | null,
+  current: number | null,
+  now = new Date(),
+) {
+  const boundary = new Date(now);
+  boundary.setUTCHours(11, 0, 0, 0);
+  if (now < boundary) boundary.setUTCDate(boundary.getUTCDate() - 1);
+  return !last || last < boundary || (current !== null && current !== previous);
+}
+
 export type RefreshOptions = {
+  scheduled?: boolean;
+  readRevision?: () => Promise<number | null>;
   city?: string;
   operationLimit?: number;
   maxPages?: number;
@@ -42,7 +79,7 @@ export type RefreshResult = {
 export function pullLooksComplete(
   pulledCount: number,
   activeCount: number,
-  ratio = MARK_REMOVED_MIN_RATIO
+  ratio = MARK_REMOVED_MIN_RATIO,
 ): boolean {
   if (activeCount <= 0) return true;
   return pulledCount >= activeCount * ratio;
@@ -57,10 +94,7 @@ function operationsWhere(city?: string): string {
   return type;
 }
 
-function inOpSet(
-  rows: Record<string, unknown>[],
-  opSet: Set<string>
-): Record<string, unknown>[] {
+function inOpSet(rows: Record<string, unknown>[], opSet: Set<string>): Record<string, unknown>[] {
   return rows.filter((r) => opSet.has(String(r.operation_id || "")));
 }
 
@@ -70,7 +104,6 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
   const pool = getPool();
   const delayMs = opts.delayMs ?? sodaDelayMs();
   const appToken = opts.appToken ?? process.env.SODA_APP_TOKEN;
-  const seenAt = new Date();
   const lockClient = await pool.connect();
   try {
     const locked = await lockClient.query("SELECT pg_try_advisory_lock($1) AS ok", [REFRESH_LOCK]);
@@ -87,7 +120,36 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
       };
     }
     try {
-      return await runRefresh(opts, pool, delayMs, appToken, seenAt);
+      let revision: number | null = null;
+      if (opts.scheduled) {
+        if (opts.city || opts.operationLimit || opts.maxPages !== undefined || opts.markRemoved === false)
+          throw Error("Scheduled imports must cover all Texas providers");
+        revision = await (opts.readRevision ?? publicationRevision)();
+        const prior = (
+          await lockClient.query(`SELECT finished_at, violation_revision
+          FROM refresh_runs WHERE status='ok' AND full_snapshot ORDER BY finished_at DESC LIMIT 1`)
+        ).rows[0];
+        if (
+          !dueForImport(
+            prior?.finished_at,
+            prior?.violation_revision ? Number(prior.violation_revision) : null,
+            revision,
+          )
+        ) {
+          const alerts = opts.sendAlerts === false ? undefined : await sendAlertDigest({});
+          return {
+            runId: 0,
+            facilities: 0,
+            inspections: 0,
+            violations: 0,
+            events: 0,
+            skipped: true,
+            reason: "unchanged",
+            alerts,
+          };
+        }
+      }
+      return await runRefresh(opts, pool, delayMs, appToken, revision);
     } finally {
       try {
         await lockClient.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);
@@ -105,21 +167,25 @@ async function runRefresh(
   pool: ReturnType<typeof getPool>,
   delayMs: number,
   appToken: string | undefined,
-  seenAt: Date
+  revision: number | null,
 ): Promise<RefreshResult> {
+  const partial = Boolean(
+    opts.city || opts.operationLimit || opts.maxPages != null || opts.markRemoved === false,
+  );
   const run = await pool.query(
     `INSERT INTO refresh_runs (status, filter_city) VALUES ('running', $1) RETURNING id`,
-    [opts.city || null]
+    [opts.city || null],
   );
   const runId = Number(run.rows[0].id);
   let events = 0;
 
   try {
     const priorOk = await pool.query(
-      `SELECT 1 FROM refresh_runs WHERE status = 'ok' AND id <> $1 LIMIT 1`,
-      [runId]
+      `SELECT 1 FROM refresh_runs WHERE status = 'ok' AND full_snapshot AND id <> $1 LIMIT 1`,
+      [runId],
     );
-    const alertable = (priorOk.rowCount ?? 0) > 0;
+    const alertable = !partial && Boolean(priorOk.rowCount);
+    if (partial && priorOk.rowCount) throw new Error("Use an isolated database for a partial refresh");
 
     let operations = await paginateSoda({
       dataset: DATASETS.operations,
@@ -181,69 +247,79 @@ async function runRefresh(
     const activities = inOpSet(activitiesRaw, opSet);
     const deficiencies = inOpSet(deficienciesRaw, opSet);
 
-    const result = await withClient(async (client) => {
-      const fac = await upsertFacilities(client, operations, runId, alertable);
-      const insp = await upsertInspections(client, activities, runId, fac.numberByOpId, alertable);
-      const viol = await upsertViolations(client, deficiencies, runId, fac.numberByOpId, alertable);
-      let removedEvents = 0;
-      if (opts.markRemoved !== false) {
-        const partial = Boolean(opts.city || opts.operationLimit || opts.maxPages);
-        const scoped = partial ? opIds : undefined;
-        let skipRemove = false;
-        if (!partial) {
-          const typeParams = DAYCARE_TYPES.map((_, i) => `$${i + 1}`).join(",");
-          const active = await client.query(
-            `SELECT count(*)::int AS n FROM facilities
-             WHERE removed_from_source = false AND operation_type IN (${typeParams})`,
-            [...DAYCARE_TYPES]
-          );
-          const activeCount = active.rows[0].n as number;
-          if (!pullLooksComplete(operations.length, activeCount)) {
-            console.warn(
-              `skipping removed_from_source: pulled ${operations.length} operations, ${activeCount} active in snapshot (< ${MARK_REMOVED_MIN_RATIO * 100}%)`
-            );
-            skipRemove = true;
-          }
-        }
-        if (!skipRemove) {
-          await client.query("BEGIN");
-          try {
-            const markedFac = await markMissing(client, "facilities", "operation_id", fac.keys, seenAt, scoped);
-            await markMissing(client, "inspections", "activity_id", insp.keys, seenAt, scoped);
-            await markMissing(client, "violations", "non_compliance_id", viol.keys, seenAt, scoped);
-            if (alertable && markedFac.rows.length) {
-              removedEvents = await insertEvents(
-                client,
-                runId,
-                planFacilityRemoved(markedFac.rows),
-                true
-              );
-            }
-            await client.query("COMMIT");
-          } catch (err) {
-            await client.query("ROLLBACK");
-            throw err;
-          }
-        }
+    if (!partial) {
+      // Compare all source rows, including residential records excluded from this directory.
+      const feeds = [
+        [DATASETS.operations, operations, "operation_id", operationsWhere()],
+        [DATASETS.activities, activitiesRaw, "activity_id", undefined],
+        [DATASETS.nonCompliance, deficienciesRaw, "non_compliance_id", undefined],
+      ] as const;
+      for (const [dataset, rows, key, where] of feeds) {
+        if (delayMs) await wait(delayMs);
+        const [count] = await paginateSoda({
+          ...relatedOpts,
+          dataset,
+          where,
+          select: "count(*) as n",
+          maxPages: 1,
+        });
+        if (
+          Number(count?.n) !== rows.length ||
+          !rows.length ||
+          rows.some((r) => !r[key] || !r.operation_id) ||
+          new Set(rows.map((r) => String(r[key]))).size !== rows.length
+        )
+          throw new Error(`Incomplete or duplicate Texas source rows in ${dataset}`);
       }
-      return {
-        facilities: operations.length,
-        inspections: activities.length,
-        violations: deficiencies.length,
-        events: fac.events + insp.events + viol.events + removedEvents,
-      };
+      if (operations.some((r) => !r.operation_number) || !activities.length || !deficiencies.length)
+        throw new Error("Missing operation numbers or related Texas data");
+      for (const [table, rows] of [
+        ["facilities", operations],
+        ["inspections", activities],
+        ["violations", deficiencies],
+      ] as const) {
+        const current = await pool.query(
+          `SELECT count(*)::int AS n FROM ${table} WHERE state='TX' AND NOT removed_from_source`,
+        );
+        if (!pullLooksComplete(rows.length, current.rows[0].n))
+          throw new Error(`Unexpected Texas row count drop in ${table}`);
+      }
+    }
+    const result = await withClient(async (client) => {
+      await client.query("BEGIN");
+      try {
+        const fac = await upsertFacilities(client, operations, runId, alertable);
+        const insp = await upsertInspections(client, activities, runId, fac.numberByOpId, alertable);
+        const viol = await upsertViolations(client, deficiencies, runId, fac.numberByOpId, alertable);
+        let removedEvents = 0;
+        if (!partial) {
+          const missing = await markMissing(client, "facilities");
+          await markMissing(client, "inspections");
+          await markMissing(client, "violations");
+          if (alertable && missing.length)
+            removedEvents = await insertEvents(client, runId, planFacilityRemoved(missing), true);
+        }
+        events = fac.events + insp.events + viol.events + removedEvents;
+        await client.query(
+          `UPDATE refresh_runs SET finished_at=clock_timestamp(), status='ok', full_snapshot=$2,
+            facilities_seen=$3, inspections_seen=$4, violations_seen=$5, events_written=$6, violation_revision=$7 WHERE id=$1`,
+          [runId, !partial, operations.length, activities.length, deficiencies.length, events, revision],
+        );
+        await client.query("COMMIT");
+        return {
+          facilities: operations.length,
+          inspections: activities.length,
+          violations: deficiencies.length,
+          events,
+        };
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      }
     });
-    events = result.events;
-
-    await pool.query(
-      `UPDATE refresh_runs SET finished_at = now(), status = 'ok',
-        facilities_seen = $2, inspections_seen = $3, violations_seen = $4, events_written = $5
-       WHERE id = $1`,
-      [runId, result.facilities, result.inspections, result.violations, result.events]
-    );
 
     let alerts: RefreshResult["alerts"];
-    if (opts.sendAlerts !== false) {
+    if (!partial && opts.sendAlerts !== false) {
       try {
         alerts = await sendAlertDigest({ runId });
       } catch (err) {
@@ -257,7 +333,7 @@ async function runRefresh(
       await pool.query(
         `UPDATE refresh_runs SET finished_at = now(), status = 'error', error = $2, events_written = $3
          WHERE id = $1 AND status = 'running'`,
-        [runId, err instanceof Error ? err.message : String(err), events]
+        [runId, err instanceof Error ? err.message : String(err), events],
       );
     } catch (updateErr) {
       console.error("failed to mark refresh_runs error", updateErr);
@@ -279,6 +355,7 @@ if (invoked) {
   const city = argValue("--city") || process.env.REFRESH_CITY;
   const limitRaw = argValue("--limit") || process.env.REFRESH_LIMIT;
   refreshTexas({
+    scheduled: process.argv.includes("--scheduled"),
     city: city || undefined,
     operationLimit: limitRaw ? Number(limitRaw) : undefined,
     sendAlerts: !process.argv.includes("--no-alerts"),

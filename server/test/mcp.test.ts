@@ -203,3 +203,7 @@ test("rate limiter evicts stale IPs from the hits map", () => {
   assert.equal(lim.check("new").ok, true);
   assert.equal(lim.size(), 1);
 });
+
+test("public MCP records include the rubric by default", async () => {
+  assert.equal("grade" in await handleGetFacilityRecord(fakeDb(),"112236"),true);
+});

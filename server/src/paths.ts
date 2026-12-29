@@ -26,8 +26,14 @@ export function gradeJsPath(): string {
   return path.join(repoRoot(), "grade.js");
 }
 
-export function stylesCssPath(): string {
-  return path.join(repoRoot(), "styles.css");
+export function applicationStyles(): string {
+  return [
+    path.join(repoRoot(), "styles.css"),
+    path.join(here, "alerts-ui.css"),
+    path.join(here, "records.css"),
+    path.join(here, "directory.css"),
+    path.join(here, "glass.css"),
+  ].map((file) => fs.readFileSync(file, "utf8")).join("\n");
 }
 
 export function migrationsDir(): string {

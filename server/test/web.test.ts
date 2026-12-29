@@ -4,7 +4,6 @@ import { test } from "node:test";
 import type { Server } from "node:http";
 import { CRON_SCHEDULE } from "../src/config.js";
 import { errorMiddleware } from "../src/http.js";
-import { noticeText, subscribeNoticeCode } from "../src/notices.js";
 import { clientIp } from "../src/rateLimit.js";
 import { createApp } from "../src/web.js";
 import { unsubscribeToken } from "../src/hash.js";
@@ -21,8 +20,24 @@ async function closeServer(server: Server): Promise<void> {
   });
 }
 
-test("cron default is 11:00 UTC", () => {
-  assert.equal(CRON_SCHEDULE, "0 11 * * *");
+test("the public stylesheet includes the shared layout, alerts, records and directory", async () => {
+  const server = await listen(createApp({}));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const res = await fetch(`http://127.0.0.1:${port}/styles.css`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") || "", /^text\/css/);
+    const css = await res.text();
+    for (const selector of [":root", ".alert-hub", ".record-score", ".grade-guide", ".directory-grade", ".schoolhouse"]) {
+      assert.ok(css.includes(selector), selector);
+    }
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("cron checks for new violations every 15 minutes", () => {
+  assert.equal(CRON_SCHEDULE, "*/15 * * * *");
 });
 
 test("createApp fails fast without TOKEN_SECRET when alerts are configured", () => {
@@ -30,14 +45,6 @@ test("createApp fails fast without TOKEN_SECRET when alerts are configured", () 
     () => createApp({ RESEND_API_KEY: "re_x", ALERTS_FROM: "alerts@example.com" }),
     /TOKEN_SECRET/
   );
-});
-
-test("notice codes are a closed set", () => {
-  assert.equal(noticeText("confirm_sent"), "Check your email to confirm alerts.");
-  assert.equal(noticeText("<script>alert(1)</script>"), "");
-  assert.equal(noticeText("not-a-code"), "");
-  assert.equal(subscribeNoticeCode("daily_cap"), "daily_cap");
-  assert.equal(subscribeNoticeCode("mystery"), "subscribe_failed");
 });
 
 test("clientIp uses req.ip not X-Forwarded-For", () => {
@@ -145,63 +152,43 @@ test("GET /tx/:n serves a removed facility with a banner instead of 404", async 
     const res = await fetch(`http://127.0.0.1:${port}/tx/112236`);
     const body = await res.text();
     assert.equal(res.status, 200);
-    assert.match(body, /No longer in Texas records as of/);
+    assert.match(body, /No longer in Texas records. Last seen/);
     assert.match(body, /Last known record below/);
-    assert.match(body, /g-closed/);
+    assert.match(body, /grade-tile/);
     assert.equal(body.includes("That operation number is not in the Texas snapshot"), false);
   } finally {
     await closeServer(server);
   }
 });
 
-test("GET /confirm is prefetch-safe and POST completes confirmation", async () => {
-  const sqls: string[] = [];
-  const db = {
-    query: async (sql: string, params: unknown[] = []) => {
-      sqls.push(sql.replace(/\s+/g, " ").trim());
-      if (sql.includes("pending_subscriptions") && sql.includes("SELECT")) {
-        return { rowCount: 1, rows: [{ id: 1, email: "a@b.c", operation_number: "112236" }] };
-      }
-      if (sql.includes("FROM facilities")) {
-        return {
-          rows: [{ operation_number: "112236", operation_name: "Example", removed_from_source: false }],
-        };
-      }
-      if (sql.includes("max(id)")) return { rows: [{ n: 0 }] };
-      if (sql.includes("INSERT INTO subscribers")) return { rows: [{ id: 1 }] };
-      return { rows: [], rowCount: 0 };
-    },
-  };
-  const app = createApp(
-    { PUBLIC_BASE_URL: "http://127.0.0.1", TOKEN_SECRET: "test-unsub-secret" },
-    { db: db as never }
-  );
-  const server = await listen(app);
+test("public directory stays independent when Clerk is absent and old sign-in is retired",async()=>{
+  const server=await listen(createApp({RESEND_API_KEY:"demo",ALERTS_FROM:"demo@example.com",TOKEN_SECRET:"demo"}));
   try {
-    const { port } = server.address() as AddressInfo;
-    const base = `http://127.0.0.1:${port}`;
-    const getRes = await fetch(`${base}/confirm?token=abc`);
-    const getBody = await getRes.text();
-    assert.equal(getRes.status, 200);
-    assert.match(getBody, /method="post"/i);
-    assert.match(getBody, /Confirm subscription/);
-    assert.equal(sqls.some((s) => /DELETE FROM pending_subscriptions/.test(s)), false);
-    assert.equal(sqls.some((s) => /INSERT INTO subscribers/.test(s)), false);
+    const base="http://127.0.0.1:"+(server.address() as AddressInfo).port;
+    assert.match(await (await fetch(base+"/alerts")).text(),/coming soon/);
+    for(const path of ["/confirm","/alerts/login","/tx/123/subscribe"])
+      assert.equal((await fetch(base+path,{method:"POST"})).status,404);
+  } finally { await closeServer(server); }
+});
 
-    sqls.length = 0;
-    const postRes = await fetch(`${base}/confirm`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: "token=abc",
-    });
-    const postBody = await postRes.text();
-    assert.equal(postRes.status, 200);
-    assert.match(postBody, /Subscription confirmed/);
-    assert.ok(sqls.some((s) => /INSERT INTO subscribers/.test(s)));
-    assert.ok(sqls.some((s) => /DELETE FROM pending_subscriptions/.test(s)));
-  } finally {
-    await closeServer(server);
-  }
+test("Clerk middleware directs signed-out parents back to the same daycare after sign-in",async()=>{
+  const server=await listen(createApp({
+    RESEND_API_KEY:"demo",ALERTS_FROM:"demo@example.com",TOKEN_SECRET:"demo",
+    PUBLIC_BASE_URL:"https://app.example.com", CLERK_SIGN_IN_URL:"https://accounts.example.com/sign-in",
+    CLERK_PUBLISHABLE_KEY:"pk_test_"+Buffer.from("test-example-11.clerk.accounts.dev$").toString("base64"),
+    CLERK_SECRET_KEY:"sk_test_dummy"
+  }));
+  try {
+    const base="http://127.0.0.1:"+(server.address() as AddressInfo).port;
+    const page=await (await fetch(base+"/alerts?q=5909-%20667")).text();
+    const href=page.match(/href="(https:\/\/accounts.example.com[^"]+)"/)?.[1];
+    assert.ok(href);
+    const target=new URL(new URL(href).searchParams.get("redirect_url")!);
+    assert.equal(target.origin,"https://app.example.com");
+    assert.equal(target.pathname,"/alerts");
+    assert.equal(target.searchParams.get("q"),"5909- 667");
+    assert.doesNotMatch(page,/name="email"|hs_session/);
+  } finally { await closeServer(server); }
 });
 
 test("a throwing query returns generic 500 and the process stays up", async () => {
@@ -238,6 +225,58 @@ test("a throwing query returns generic 500 and the process stays up", async () =
     const second = await fetch(`${base}/tx/112236`);
     assert.equal(second.status, 500);
     assert.equal(server.listening, true);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("search looks ahead one row and loads history only for visible results", async () => {
+  const rows = Array.from({ length: 41 }, (_, i) => ({
+    operation_id: String(i + 1), operation_number: String(1000 + i),
+    operation_name: "Sample " + (i + 1), raw: { operation_status: "Y" },
+  }));
+  const histories: string[][] = [];
+  const db = {
+    async query(sql: string, args: unknown[]) {
+      if (sql.includes("FROM facilities")) {
+        const [limit, offset] = args.slice(-2) as number[];
+        assert.equal(limit, 41);
+        return { rows: rows.slice(offset, offset + limit) };
+      }
+      histories.push(args[0] as string[]);
+      return { rows: [] };
+    },
+  };
+  const server = await listen(createApp({}, { db: db as never }));
+  try {
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const first = await (await fetch(base + "/?q=Sample&page=-1")).text();
+    assert.match(first, /Showing 1–40/);
+    assert.match(first, /rel="next"/);
+    assert.doesNotMatch(first, /Sample 41|rel="prev"/);
+    assert.deepEqual(histories.map(ids => ids.length), [40, 40]);
+    const last = await (await fetch(base + "/?q=Sample&page=2")).text();
+    assert.match(last, /Result 41/);
+    assert.match(last, /Sample 41/);
+    assert.match(last, /rel="prev"/);
+    assert.doesNotMatch(last, /rel="next"/);
+    assert.deepEqual(histories.slice(2), [["41"], ["41"]]);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("readiness distinguishes a healthy process from a current Texas snapshot", async () => {
+  const rows: Record<string, unknown>[] = [];
+  const server = await listen(createApp({}, { db: {query: async () => ({ rows })} as never }));
+  try {
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    assert.equal((await fetch(base + "/health")).status, 200);
+    assert.equal((await fetch(base + "/ready")).status, 503);
+    rows.push({ fresh: false, facilities_seen: 1, inspections_seen: 1, violations_seen: 1 });
+    assert.equal((await fetch(base + "/ready")).status, 503);
+    rows[0].fresh = true;
+    assert.equal((await fetch(base + "/ready")).status, 200);
   } finally {
     await closeServer(server);
   }

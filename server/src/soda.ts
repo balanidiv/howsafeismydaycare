@@ -13,6 +13,7 @@ export type PaginateOptions = {
   delayMs?: number;
   appToken?: string;
   where?: string;
+  select?: string;
   order?: string;
   limit?: number;
   maxPages?: number;
@@ -38,11 +39,13 @@ export function sodaPageUrl(opts: {
   limit: number;
   offset: number;
   where?: string;
+  select?: string;
   order?: string;
 }): string {
   const url = new URL(sodaDatasetUrl(opts.dataset));
   url.searchParams.set("$limit", String(opts.limit));
   url.searchParams.set("$offset", String(opts.offset));
+  if (opts.select) url.searchParams.set("$select", opts.select);
   if (opts.where) url.searchParams.set("$where", opts.where);
   if (opts.order) url.searchParams.set("$order", opts.order);
   return url.toString();
@@ -120,6 +123,7 @@ export async function paginateSoda(opts: PaginateOptions): Promise<Record<string
       limit,
       offset,
       where: opts.where,
+      select: opts.select,
       order: opts.order,
     });
     const res = await fetchSodaPage(url, {

@@ -1,10 +1,10 @@
 # Texas snapshot server (SAFE-7)
 
-Nightly HHSC ingest, server-rendered facility pages, a public MCP endpoint, and optional Resend alerts.
+Daily HHSC ingest, server-rendered facility pages, a public MCP endpoint, and optional email alerts for new violations. See [Alerts setup](ALERTS.md) for accounts, delivery, and Plus billing.
 
 The live GitHub Pages demo (`index.html`, `facility.html`, `grade.js`) is unchanged. This service is the stored copy those pages cannot keep.
 
-Coverage is **Texas only**. Letter grades reuse `grade.js` and are **ours, not the state's**.
+Coverage is **Texas only**. The server publishes mandatory Texas v1 grades and component weights at /about.
 
 ## What it is
 
@@ -13,7 +13,7 @@ Coverage is **Texas only**. Letter grades reuse `grade.js` and are **ours, not t
 | Web | `GET /`, `GET /tx/{operation_number}`, `/about`, `/sitemap.xml`, `/robots.txt`, `/llms.txt` |
 | MCP | Streamable HTTP at `POST /mcp` (official TypeScript SDK, stateless). Tools: `search_facilities`, `get_facility_record`, `list_recent_violations`. Anonymous, read-only, 60 calls / 5 min / IP → 429. No tool sends email. |
 | Cron | One-shot `node dist/refresh.js` — paginates the three SODA datasets, upserts, diffs, then exits |
-| Alerts | Off unless `RESEND_API_KEY` **and** `ALERTS_FROM` are set. Otherwise the subscribe UI says “alerts coming soon” and no email code runs. |
+| Alerts | See ALERTS.md for Google-only Clerk, verified sends and Stripe configuration. |
 
 No ads, no daycare ads, no tracking scripts.
 
@@ -69,8 +69,8 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 **Cron service** (separate Railway service, same image/repo)
 
 - Config-as-code: `server/railway.cron.json` (do not reuse the root `railway.json` — that file’s `/health` check is for the web process)
-- Start: `node dist/refresh.js` (no healthcheck)
-- Cron schedule: `0 11 * * *` (11:00 UTC, after Texas SODA’s ~10:00 UTC daily load)
+- Start: `node dist/refresh.js --scheduled` (no healthcheck)
+- Cron schedule `*/15 * * * *` checks Texas violation publication metadata every 15 minutes. Refresh on change and at the first run after 11:00 UTC every day. Unchanged polls retry pending delivery. A metadata outage falls back to the daily import.
 - One-shot: the process exits when the refresh (and optional digest) finishes
 
 ### Environment
@@ -78,7 +78,7 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Railway Postgres plugin URL |
-| `PUBLIC_BASE_URL` | yes in prod | Canonical origin, no trailing slash. Used for sitemap, emails, JSON-LD, confirm/unsubscribe links |
+| `PUBLIC_BASE_URL` | yes in prod | Canonical origin, no trailing slash. Used for sitemap, emails, JSON-LD, Clerk returns and unsubscribe links |
 | `SODA_APP_TOKEN` | no | Socrata app token; polite `$limit`/`$offset` still applies |
 | `RESEND_API_KEY` | no | If unset (or `ALERTS_FROM` unset), alerts stay dark |
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
@@ -91,23 +91,37 @@ Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv
 ### Alerts (when `RESEND_API_KEY`, `ALERTS_FROM`, and `TOKEN_SECRET` are set)
 
 - Per-facility form on `/tx/{operation_number}` (hidden when the facility is no longer in Texas records)
-- Double opt-in: GET `/confirm` is a prefetch-safe page; POST completes confirmation
-- One-click unsubscribe (`List-Unsubscribe` + HTTPS link, GET and POST) sets `unsubscribed_at` and deletes all `subscriptions` rows
-- After refresh: digest by per-subscription `last_event_id` watermark (plain-English event lines; not calendar-day dedupe)
-- First successful refresh is baseline only (events are stored, not alertable)
-- A facility dropping out of SODA on a later complete pull emits one `facility_removed` alert
-- Confirm mails capped at **30/day**; digests share the remaining **100/day** Resend budget
-- Subscribe is rate-limited (5/hour/IP, 3/day/email); pending rows expire in 48h
-- Confirm/unsubscribe tokens are SHA-256 hashed; unsubscribe tokens are stable per subscriber
+- [Clerk](ALERTS.md) authenticates alert accounts. Parents choose Follow after signing in.
+- The email link displays a confirmation page. An unsubscribe POST stops alerts and clears the list.
+- A successful statewide refresh immediately checks new violations. Each followed daycare tracks its last emailed event independently.
+- The first successful statewide import creates a baseline without sending notifications.
+- Resend delivers up to 100 digest emails per day. Clerk handles Google sign-in separately.
+- See [setup and staged verification](ALERTS.md) for email delivery and billing.
 
 ## Schema
 
 History is kept. Rows are never deleted; `removed_from_source` is set when a key disappears from SODA.
 
-Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (stable hashed unsubscribe token), `subscriptions` (`last_event_id` per facility), `pending_subscriptions`, plus `email_log` for the digest cap.
+Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (stable hashed unsubscribe token), `subscriptions` (`last_event_id` per facility), `sms_attempts`, plus `email_log` for the digest cap.
 
 Diff events (`new_violation`, `violation_corrected`, `license_status_changed`, `new_inspection`, `facility_removed`) are keyed by `(event_type, source_key, content_hash)` so a SODA rewrite of the same business fields is a no-op.
 
 ## MCP
 
 `POST /mcp` with `Accept: application/json, text/event-stream`. Stateless Streamable HTTP. Rate limit is per `req.ip` with `trust proxy` (Railway).
+
+## Texas launch checks
+
+Use the Dockerized server for the statewide directory. The static Pages demo has a separate data and grading path.
+
+Remote Postgres connections now verify certificates and hostnames. Use a hostname matching the certificate. For private trust roots set `PG_SSL_CA` to the issuer PEM on both web and refresh services. Test the existing Railway connection on staging before switching traffic. URL SSL options cannot turn verification off. See [node-postgres TLS settings](https://node-postgres.com/features/ssl).
+
+Use a separate database for scoped samples. The first unfiltered refresh after migration creates a new non-alerting baseline. It checks source totals and key uniqueness and rejects drops below 80% of the prior active count in any of the three tables. Writes and the successful run marker commit together. Keep the previous deployment available while verifying the first full run. Check capacity for input data, PostgreSQL transaction logs and rollback.
+
+Use `/health` for process boot and `/ready` for monitoring. Readiness requires a successful, nonempty statewide publication within 36 hours. This measures **import time**. Check the state's update times separately. Before inviting testers, verify the next scheduled run too.
+
+## Community evidence
+
+Run `node dist/community.js approved.json` from server after migrations. Only import licensed, reviewed material. Each file replaces a single TX location’s evidence. Validate the location against name, address and operation IDs. Use an empty items array to remove all evidence. Reconcile removals and corrections before each publication. Never ingest private communications, speculation about children or raw usernames. No external collection is enabled.
+
+Use string operationId and operationNumber, locationChecked and reuseApproved set to true, and an items array. Each item needs a unique sourceId, a pseudonymous contributorKey, published (UTC ISO date-time), url (HTTPS permalink) and either kind “review” with integer stars 1–5, or kind “reddit” with sentiment “positive”, “mixed” or “negative”. See src/community.ts. Count one direct experience per contributor per channel. Use mixed for balanced feedback, exclude ambiguous matches and document human review separately.
