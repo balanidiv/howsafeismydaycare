@@ -61,14 +61,14 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 **Web service**
 
 - Root directory: repository root (Dockerfile copies `server/`, `grade.js`, `styles.css`)
-- Config-as-code: `railway.json` at the repo root
+- The root `railway.json` only specifies the shared build. Configure the start command and health check on the web service.
 - Builder: Dockerfile at `server/Dockerfile`
 - Start: `node dist/web.js` (image workdir `/app/server`)
 - Healthcheck: `/health`
 
 **Cron service** (separate Railway service, same image/repo)
 
-- Config-as-code: `server/railway.cron.json` (do not reuse the root `railway.json` — that file’s `/health` check is for the web process)
+- Set the command and schedule directly on the worker service. See `server/railway.cron.json` for the equivalent settings.
 - Start: `node dist/refresh.js --scheduled` (no healthcheck)
 - Cron schedule `*/15 * * * *` checks Texas violation publication metadata every 15 minutes. Refresh on change and at the first run after 11:00 UTC every day. Unchanged polls retry pending delivery. A metadata outage falls back to the daily import.
 - One-shot: the process exits when the refresh (and optional digest) finishes
