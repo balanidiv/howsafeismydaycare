@@ -47,6 +47,7 @@ export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
   const { title, intro, sections } = pages[path as keyof typeof pages];
   return layout({
     env,
+    canonicalPath: path,
     title: title + " | HowSafe",
     description: title + " for the HowSafe Texas directory and SafeDaycares Plus.",
     body: `<main class="wrap alert-hub policy">

@@ -4,76 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>How this works · How Safe Is My Daycare?</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;650;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="canonical" href="https://safedaycares.com/about" />
+  <script>
+    location.replace("https://safedaycares.com/about");
+  </script>
+  <noscript>
+    <meta http-equiv="refresh" content="0;url=https://safedaycares.com/about" />
+  </noscript>
 </head>
 <body>
-  <header class="chrome">
-    <div class="wrap chrome-inner">
-      <a class="logo" href="index.html">How Safe Is My Daycare?</a>
-      <a class="chrome-link" href="https://divy.am/" rel="noopener">Div Balani</a>
-    </div>
-  </header>
-  <div class="wrap">
-    <article class="page prose">
-      <div class="kicker">Methodology</div>
-      <h1>Public records, one search box.</h1>
-      <p>Every facility page links to that operation’s official record on <a href="https://childcare.hhs.texas.gov/Public/childcaresearch/" target="_blank" rel="noopener">Search Texas Child Care</a>. This site queries the same HHSC Child Care Licensing data live (via the Texas Open Data Portal) and adds a derived grade so you can scan a file quickly.</p>
-
-      <h2>Where the data comes from</h2>
-      <p>Texas Health and Human Services Commission, Child Care Licensing, via the Texas Open Data Portal (Socrata). No scrape. No third-party grade vendor.</p>
-      <ul>
-        <li><a href="https://childcare.hhs.texas.gov/Public/childcaresearch/">Search Texas Child Care</a> — official parent-facing HHSC portal</li>
-        <li><a href="https://data.texas.gov/d/bc5r-88dy">Operations</a> — license, capacity, status, deficiency counts</li>
-        <li><a href="https://data.texas.gov/d/m5q4-3y3d">Inspections / investigations / assessments</a></li>
-        <li><a href="https://data.texas.gov/d/tqgd-mf4x">Non-compliance (deficiencies)</a></li>
-      </ul>
-      <p>Included operation types: Licensed Center, Licensed Child-Care Home, Registered Child-Care Home, Listed Family Home. Excluded: general residential operations and child-placing agencies.</p>
-
-      <h2>How the letter grade is computed</h2>
-      <p>This is <em>not</em> an official HHSC rating. It is a parent-perspective score for Texas files only. The letter is absolute, not a ranking: A means no severe in the last 24 months, F means an open severe (HHSC High: both <code>corrected_date</code> and <code>date_correction_verified</code> missing). A due date without verification is not treated as open. Clean cities will show a wall of A’s — that is the honest answer, not a failure of the scale. Recency is the inspection/incident date (joined on <code>activity_id</code>), not the correction date. A corrected finding weighs one-quarter of an open finding at the same risk level. Search cards and facility pages share the same HHSC math. Google is a separate exhibit and is not part of the letter.</p>
-      <table>
-        <thead><tr><th>Signal</th><th>Effect</th></tr></thead>
-        <tbody>
-          <tr><td>Start</td><td>100</td></tr>
-          <tr><td>Open severe (HHSC High) in last 12 months</td><td>−8 each</td></tr>
-          <tr><td>Corrected severe (HHSC High) in last 12 months</td><td>−2 each (one-quarter of the open weight)</td></tr>
-          <tr><td>Open moderate / minor (HHSC Medium High / Medium / Medium Low / Low), last 12 months</td><td>−5 / −3 / −2 / −1</td></tr>
-          <tr><td>Corrected findings at those same levels</td><td>One-quarter of the open weight</td></tr>
-          <tr><td>Same findings 12–24 months old</td><td>Half of the (open or corrected) weight</td></tr>
-          <tr><td>Older than 24 months, or no incident date on the inspection join</td><td>Ignored — we grade up, not down</td></tr>
-          <tr><td>Inspection with a violation, last 12 months</td><td>−2</td></tr>
-          <tr><td>Clean inspection, last 12 months</td><td>+1 each, max +5</td></tr>
-          <tr><td>Violation 12–24 months ago</td><td>−1</td></tr>
-          <tr><td>No inspections in 24 months</td><td>−5</td></tr>
-          <tr><td>Uncorrected severe in the last 24 months</td><td>HHSC High, both correction dates missing. Letter is F. Mix is capped at 79 so it cannot read like an A/B. The SEVERE word shows. On the public HHSC feed this may never fire — accepted, not a proxy.</td></tr>
-          <tr><td>No severe in the last 24 months</td><td>Letter is A. Moderate findings and inspection mix do not take it off A.</td></tr>
-          <tr><td>Corrected severe findings in 24 months, none open</td><td>B or C. Two or more cap the mix at 89 so it cannot be A. There is no floor — a low mix is not raised to 70. It cannot be F on fixes alone.</td></tr>
-          <tr><td>Inactive or temporarily closed</td><td>No letter</td></tr>
-        </tbody>
-      </table>
-      <p>The mix — safety and inspections — is shown on the facility page so the file is readable. It does not restamp the letter. Google sits in its own labeled exhibit and does not change those numbers.</p>
-      <h2>Google reviews</h2>
-      <p>Search cards and facility pages may show a live Google exhibit: a rating, stars, and on the facility page up to five review quotes. Those reviews are not saved. They are not a substitute for the HHSC file, and they do not change the letter or the mix numbers.</p>
-
-      <h2>Limits</h2>
-      <ul>
-        <li>Texas only. This ship does not include any other state.</li>
-        <li>A clean file is not a promise. Inspectors miss things. Directors fix things after the visit.</li>
-        <li>Do not use this instead of a tour, references, or your state licensing office.</li>
-      </ul>
-
-      <h2>Who built this</h2>
-      <p><a href="https://divy.am">Div Balani</a> — Product Lead for Care.com’s daycare and camps marketplaces. Open-sourced as a work product: domain knowledge plus a shippable public-data tool, not a slide deck.</p>
-    </article>
-  </div>
-  <footer>
-    <div class="wrap">
-      <div>howsafeismydaycare.com · preview until DNS is pointed</div>
-      <div><a href="index.html">Back to search</a></div>
-    </div>
-  </footer>
+  <p>This page has moved to <a href="https://safedaycares.com/about">safedaycares.com/about</a>.</p>
 </body>
 </html>

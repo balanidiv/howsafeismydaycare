@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import type { Server } from "node:http";
+import http, { type Server } from "node:http";
 import { CRON_SCHEDULE } from "../src/config.js";
 import { errorMiddleware } from "../src/http.js";
 import { clientIp } from "../src/rateLimit.js";
@@ -304,6 +304,243 @@ test("support and policy pages are available before sign-in and explain separate
     });
     assert.equal(alias.status, 308);
     assert.equal(alias.headers.get("location"), "https://safedaycares.com/alerts?q=112236");
+  } finally {
+    await closeServer(server);
+  }
+});
+
+function rawRequest(
+  server: Server,
+  opts: {
+    method?: string;
+    path: string;
+    host: string;
+    headers?: Record<string, string>;
+    body?: string;
+  }
+): Promise<{ status: number; location?: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    const { port } = server.address() as AddressInfo;
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: opts.path,
+        method: opts.method || "GET",
+        headers: { host: opts.host, ...(opts.headers || {}) },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode || 0,
+            location: res.headers.location,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+      }
+    );
+    req.on("error", reject);
+    if (opts.body) req.write(opts.body);
+    req.end();
+  });
+}
+
+const okDb = {
+  query: async () => ({ rows: [{ n: 1 }], rowCount: 1 }),
+  connect: async () => ({
+    query: async () => ({ rows: [], rowCount: 0 }),
+    release: () => undefined,
+  }),
+};
+
+const CANON_ENV = { PUBLIC_BASE_URL: "https://safedaycares.com" };
+const OLD_HOST = "howsafeismydaycare-production.up.railway.app";
+
+test("canonical host pass-through, www and railway.app redirect, health and mcp stay put", async () => {
+  const app = createApp(CANON_ENV, { db: okDb as never });
+  const server = await listen(app);
+  try {
+    const apex = await rawRequest(server, { path: "/about", host: "safedaycares.com" });
+    assert.equal(apex.status, 200);
+    assert.equal(apex.location, undefined);
+    assert.match(apex.body, /How daycare grades work/);
+
+    const www = await rawRequest(server, {
+      path: "/tx/112236?notice=hi",
+      host: "www.safedaycares.com",
+    });
+    assert.equal(www.status, 308);
+    assert.equal(www.location, "https://safedaycares.com/tx/112236?notice=hi");
+
+    const railway = await rawRequest(server, {
+      path: "/tx/112236?notice=hi",
+      host: OLD_HOST,
+    });
+    assert.equal(railway.status, 308);
+    assert.equal(railway.location, "https://safedaycares.com/tx/112236?notice=hi");
+
+    const post = await rawRequest(server, {
+      method: "POST",
+      path: "/tx/112236/subscribe",
+      host: OLD_HOST,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "email=a@b.c",
+    });
+    assert.equal(post.status, 308);
+    assert.equal(post.location, "https://safedaycares.com/tx/112236/subscribe");
+
+    const health = await rawRequest(server, { path: "/health", host: OLD_HOST });
+    assert.equal(health.status, 200);
+    assert.equal(health.location, undefined);
+    assert.match(health.body, /"ok":true/);
+
+    const mcp = await rawRequest(server, {
+      method: "POST",
+      path: "/mcp",
+      host: OLD_HOST,
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    assert.ok(mcp.status < 300, `mcp status ${mcp.status}`);
+    assert.equal(mcp.location, undefined);
+    assert.equal(mcp.body.includes("jsonrpc") || mcp.body.includes("event:"), true);
+
+    const unsubGet = await rawRequest(server, {
+      path: "/unsubscribe?token=abc",
+      host: OLD_HOST,
+    });
+    assert.equal(unsubGet.status, 308);
+    assert.equal(unsubGet.location, "https://safedaycares.com/unsubscribe?token=abc");
+
+    const unsubPost = await rawRequest(server, {
+      method: "POST",
+      path: "/unsubscribe",
+      host: OLD_HOST,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "token=abc",
+    });
+    assert.ok(unsubPost.status < 300, `unsub POST status ${unsubPost.status}`);
+    assert.equal(unsubPost.location, undefined);
+    assert.match(unsubPost.body, /Unsubscribe/);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+function facilityRow(over: Record<string, unknown>) {
+  return {
+    operation_status: "Y",
+    temporarily_closed: "NO",
+    address_line: "1 Main",
+    location_address: "1 Main",
+    city: "AUSTIN",
+    county: "TRAVIS",
+    zipcode: "78701",
+    phone_number: null,
+    total_capacity: "10",
+    licensed_to_serve_ages: "Infant",
+    hours_of_operation: null,
+    days_of_operation: null,
+    type_of_issuance: null,
+    issuance_date: null,
+    adverse_action: "NO",
+    corrective_action: "NO",
+    website_address: null,
+    source_url: null,
+    raw: { operation_status: "Y", temporarily_closed: "NO" },
+    content_hash: "x",
+    removed_from_source: false,
+    ...over,
+  };
+}
+
+test("GET /tx/:n is operation_number only; /tx/id/:id 301s and does not collide", async () => {
+  const southlake = facilityRow({
+    operation_id: "1511645",
+    operation_number: "999001",
+    operation_name: "Southlake Montessori",
+    operation_type: "Licensed Center",
+  });
+  const richardson = facilityRow({
+    operation_id: "other-id",
+    operation_number: "1511645",
+    operation_name: "Richardson ISD Northlake Elementary",
+    operation_type: "Licensed Center",
+  });
+  const db = {
+    query: async (sql: string, params: unknown[] = []) => {
+      const s = sql.replace(/\s+/g, " ");
+      if (/WHERE state='TX' AND operation_id = \$1/.test(s)) {
+        return { rows: params[0] === southlake.operation_id ? [southlake] : [] };
+      }
+      if (/WHERE state='TX' AND operation_number = \$1/.test(s)) {
+        if (params[0] === richardson.operation_number) return { rows: [richardson] };
+        if (params[0] === southlake.operation_number) return { rows: [southlake] };
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+  const app = createApp({ PUBLIC_BASE_URL: "http://127.0.0.1" }, { db: db as never });
+  const server = await listen(app);
+  try {
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    const byNumber = await fetch(`${base}/tx/1511645`);
+    const byNumberBody = await byNumber.text();
+    assert.equal(byNumber.status, 200);
+    assert.match(byNumberBody, /Richardson ISD Northlake Elementary/);
+    assert.equal(byNumberBody.includes("Southlake Montessori"), false);
+
+    const byId = await fetch(`${base}/tx/id/1511645`, { redirect: "manual" });
+    assert.equal(byId.status, 301);
+    assert.equal(byId.headers.get("location"), "/tx/999001");
+
+    const missing = await fetch(`${base}/tx/id/missing`);
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /operation id is not in the Texas snapshot/);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("host redirect is a no-op when PUBLIC_BASE_URL is unset", async () => {
+  const app = createApp({}, { db: okDb as never });
+  const server = await listen(app);
+  try {
+    const res = await rawRequest(server, { path: "/about", host: OLD_HOST });
+    assert.equal(res.status, 200);
+    assert.equal(res.location, undefined);
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test("both aliases preserve path and query over HTTPS and POST callbacks avoid redirects", async () => {
+  const server = await listen(createApp({ ...CANON_ENV, RAILWAY_ENVIRONMENT: "production" }, { db: okDb as never }));
+  try {
+    for (const host of ["www.safedaycares.com", "web-production-a4e513a9.up.railway.app"]) {
+      const redirect = await rawRequest(server, { method: "HEAD", host, path: "/?q=Round%20Rock&page=2" });
+      assert.equal(redirect.status, 308);
+      assert.equal(redirect.location, "https://safedaycares.com/?q=Round%20Rock&page=2");
+    }
+    const home = await rawRequest(server, { host: "safedaycares.com", path: "/about", headers: { "x-forwarded-proto": "http" } });
+    assert.equal(home.location, "https://safedaycares.com/about");
+    for (const path of ["/hooks/stripe", "/hooks/clerk", "/ready", "/ready/alerts"]) {
+      const check = await rawRequest(server, { host: OLD_HOST, path, method: path.startsWith("/hooks") ? "POST" : "GET" });
+      assert.equal(check.location, undefined);
+    }
+    const address = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const resp = await fetch(address + "/terms", { headers: { "x-forwarded-host": "safedaycares.com", "x-forwarded-proto": "https" } });
+    assert.equal(resp.status, 200);
+    assert.equal(resp.headers.get("strict-transport-security"), "max-age=31536000");
+    assert.match(await resp.text(), /rel="canonical" href="https:\/\/safedaycares\.com\/terms"/);
   } finally {
     await closeServer(server);
   }

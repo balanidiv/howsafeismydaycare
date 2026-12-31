@@ -120,6 +120,17 @@ export async function getFacilityByNumber(
   return (res.rows[0] as FacilityRow) || null;
 }
 
+export async function getFacilityById(
+  db: pg.Pool | pg.PoolClient,
+  operationId: string
+): Promise<FacilityRow | null> {
+  const res = await db.query(
+    `SELECT * FROM facilities WHERE state='TX' AND operation_id = $1 LIMIT 1`,
+    [operationId]
+  );
+  return (res.rows[0] as FacilityRow) || null;
+}
+
 export async function listInspections(
   db: pg.Pool | pg.PoolClient,
   operationId: string

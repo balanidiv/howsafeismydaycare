@@ -20,6 +20,7 @@ export function layout(opts: {
   body: string;
   env?: NodeJS.ProcessEnv;
   alertsPage?: boolean;
+  canonicalPath?: string;
 }): string {
   const desc =
     opts.description || "Search Texas daycare licenses, inspections and violations from Texas HHSC.";
@@ -31,6 +32,9 @@ export function layout(opts: {
   const jsonLd = opts.jsonLd
     ? `<script type="application/ld+json">${JSON.stringify(opts.jsonLd).replace(/</g, "\\u003c")}</script>`
     : "";
+  const canonical = opts.canonicalPath
+    ? `<link rel="canonical" href="${escapeHtml(publicBaseUrl(opts.env) + opts.canonicalPath)}" />`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -39,6 +43,7 @@ export function layout(opts: {
   <title>${escapeHtml(opts.title)}</title>
   <meta name="description" content="${escapeHtml(desc)}" />
   <link rel="stylesheet" href="/styles.css" />
+  ${canonical}
   ${jsonLd}
 </head>
 <body>

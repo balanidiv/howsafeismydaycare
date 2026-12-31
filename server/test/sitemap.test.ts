@@ -72,6 +72,8 @@ test("facility JSON-LD is ChildCare with sameAs and no Review/ratingValue", asyn
     env: { PUBLIC_BASE_URL: "https://howsafe.example" },
   });
   assert.match(html, /"@type":"ChildCare"/);
+  assert.match(html, /rel="canonical" href="https:\/\/howsafe.example\/tx\/112236"/);
+  assert.match(html, /"url":"https:\/\/howsafe.example\/tx\/112236"/);
   assert.match(html, /sameAs/);
   assert.match(html, /Source: Texas HHSC/i);
   assert.equal(html.includes("ratingValue"), false);

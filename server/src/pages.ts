@@ -187,6 +187,7 @@ export function renderHome(opts: {
     title: "How Safe Is My Daycare?",
     body,
     env: opts.env,
+    canonicalPath: "/",
   });
 }
 
@@ -414,6 +415,7 @@ export function renderFacilityPage(opts: {
     title: `${facility.operation_name || "Facility"} · How Safe Is My Daycare?`,
     jsonLd,
     body,
+    canonicalPath: `/tx/${encodeURIComponent(facility.operation_number)}`,
     env: opts.env,
   });
 }
@@ -468,7 +470,7 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
       </section>
     </main>
   </div>`;
-  return layout({ title: "How daycare grades work · How Safe Is My Daycare?", body, env });
+  return layout({ title: "How daycare grades work · How Safe Is My Daycare?", body, env, canonicalPath: "/about" });
 }
 
 export function renderSimple(title: string, message: string): string {

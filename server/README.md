@@ -2,7 +2,7 @@
 
 Daily HHSC ingest, server-rendered facility pages, a public MCP endpoint, and optional email alerts for new violations. See [Alerts setup](ALERTS.md) for accounts, delivery, and Plus billing.
 
-The live GitHub Pages demo (`index.html`, `facility.html`, `grade.js`) is unchanged. This service is the stored copy those pages cannot keep.
+GitHub Pages forwards old search and facility links to https://safedaycares.com. The standalone fictional demo under server/demo remains separate.
 
 Coverage is **Texas only**. The server publishes mandatory Texas v1 grades and component weights at /about.
 
@@ -78,7 +78,7 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Railway Postgres plugin URL |
-| `PUBLIC_BASE_URL` | yes in prod | Canonical origin, no trailing slash. Used for sitemap, emails, JSON-LD, Clerk returns and unsubscribe links |
+| `PUBLIC_BASE_URL` | yes in prod | Set to https://safedaycares.com for canonical URLs, sign-in, billing returns and email. Alternate hosts redirect here. Health, MCP, signed hooks and one-click unsubscribe POSTs stay on the requested host. |
 | `SODA_APP_TOKEN` | no | Socrata app token; polite `$limit`/`$offset` still applies |
 | `RESEND_API_KEY` | no | If unset (or `ALERTS_FROM` unset), alerts stay dark |
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
@@ -112,7 +112,7 @@ Diff events (`new_violation`, `violation_corrected`, `license_status_changed`, `
 
 ## Texas launch checks
 
-Use the Dockerized server for the statewide directory. The static Pages demo has a separate data and grading path.
+Use the Dockerized server for the statewide directory. The old Pages entry points redirect to the live directory.
 
 Remote Postgres connections now verify certificates and hostnames. Use a hostname matching the certificate. For private trust roots set `PG_SSL_CA` to the issuer PEM on both web and refresh services. Test the existing Railway connection on staging before switching traffic. URL SSL options cannot turn verification off. See [node-postgres TLS settings](https://node-postgres.com/features/ssl).
 

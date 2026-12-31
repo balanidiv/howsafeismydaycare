@@ -9,6 +9,7 @@ import {
 } from "./alertRoutes.js";
 import express from "express";
 import type pg from "pg";
+import { canonicalRedirect } from "./canonical.js";
 import {
   assertAlertSecrets,
   MCP_RATE_MAX,
@@ -28,6 +29,7 @@ import {
 } from "./pages.js";
 import { applicationStyles } from "./paths.js";
 import {
+  getFacilityById,
   getFacilityByNumber,
   listFacilityNumbers,
   listInspections,
@@ -58,18 +60,7 @@ export function createApp(
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
   const db = () => deps.db || getPool(env);
-  // Keep account cookies and form origins on the configured host for both domain aliases.
-  if (env.PUBLIC_BASE_URL) {
-    const origin = new URL(env.PUBLIC_BASE_URL);
-    const alias = origin.hostname.startsWith("www.") ? origin.hostname.slice(4) : "www." + origin.hostname;
-    app.use((req, res, next) => {
-      if (req.method === "GET" && req.hostname === alias && req.originalUrl.startsWith("/")) {
-        res.redirect(308, origin.origin + req.originalUrl);
-        return;
-      }
-      next();
-    });
-  }
+  app.use(canonicalRedirect(env));
   registerHooks(app, { env, db, deps });
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false }));
@@ -193,6 +184,21 @@ export function createApp(
           })),
         })
       );
+    })
+  );
+
+  app.get(
+    "/tx/id/:id",
+    asyncHandler(async (req, res) => {
+      const facility = await getFacilityById(db(), req.params.id);
+      if (!facility) {
+        res
+          .status(404)
+          .type("html")
+          .send(renderSimple("Not found", "That operation id is not in the Texas snapshot."));
+        return;
+      }
+      res.redirect(301, `/tx/${encodeURIComponent(facility.operation_number)}`);
     })
   );
 
