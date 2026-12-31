@@ -29,4 +29,4 @@
 
 - PostgreSQL stores the three Texas feeds. Imports check counts and IDs, guard against sudden drops, track changes and publish in a transaction. The worker checks identity and subscriptions before sending and uses retry keys.
 - Health, statewide freshness and scheduled email checks, sitemaps, structured data and read-only MCP tools support lookup, facility details and recent violations.
-- Live Google credentials, billing, email delivery and worker scheduling require provider configuration and end-to-end verification. Text alerts, other states, PDF extraction and GPS radius search are outside this release.
+- Production uses Google sign-in through Clerk, Stripe Checkout and its billing portal, Resend emails, and a scheduled worker. See [setup and verification](server/ALERTS.md). Text alerts, other states, PDF extraction and GPS radius search are outside this release.

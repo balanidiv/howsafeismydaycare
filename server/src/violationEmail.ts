@@ -1,4 +1,4 @@
-import { hhscRecordUrl } from "./config.js";
+import { hhscRecordUrl, SUPPORT_EMAIL } from "./config.js";
 import { parentRiskWord } from "./grade.js";
 import { escapeHtml as esc } from "./html.js";
 
@@ -75,7 +75,7 @@ export function renderViolationEmail(events: Violation[], links: EmailLinks) {
         <p style="margin:0 0 12px">Texas may publish findings after an inspection. Check the state record for dates and corrections.</p>
         <a style="${link};display:inline-block;padding:8px 16px 8px 0" href="${esc(links.manageHref)}">Manage alerts</a>
         <a style="${link};display:inline-block;padding:8px 0" href="${esc(links.unsubscribeHref)}">Unsubscribe</a>
-        <p>For help, email support@blankpapers.co. Unsubscribing from email does not cancel Plus.</p>
+        <p>For help, email ${SUPPORT_EMAIL}. Unsubscribing from email does not cancel Plus.</p>
       </div>
     </div>
   </div>`;

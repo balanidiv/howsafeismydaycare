@@ -290,7 +290,7 @@ test("support and policy pages are available before sign-in and explain separate
       const response = await fetch(base + path);
       assert.equal(response.status, 200);
       const html = await response.text();
-      assert.match(html, /mailto:support@blankpapers.co/);
+      assert.match(html, /mailto:support@safedaycares\.com/);
       assert.match(html, /href="\/privacy"/);
       assert.match(html, /href="\/terms"/);
       assert.match(html, /href="\/support"/);

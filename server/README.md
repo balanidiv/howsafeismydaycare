@@ -12,7 +12,7 @@ Coverage is **Texas only**. The server publishes mandatory Texas v1 grades and c
 | --- | --- |
 | Web | `GET /`, `GET /tx/{operation_number}`, `/about`, `/sitemap.xml`, `/robots.txt`, `/llms.txt` |
 | MCP | Streamable HTTP at `POST /mcp` (official TypeScript SDK, stateless). Tools: `search_facilities`, `get_facility_record`, `list_recent_violations`. Anonymous, read-only, 60 calls / 5 min / IP → 429. No tool sends email. |
-| Cron | One-shot `node dist/refresh.js` — paginates the three SODA datasets, upserts, diffs, then exits |
+| Cron | One-shot `node dist/refresh.js --scheduled` — paginates the three SODA datasets, upserts, diffs, then exits |
 | Alerts | See ALERTS.md for Google-only Clerk, verified sends and Stripe configuration. |
 
 No ads, no daycare ads, no tracking scripts.
@@ -40,9 +40,10 @@ Postgres 16+ and Node 20+.
 ```bash
 cd server
 cp .env.example .env   # or export vars
-npm install
-npm test
+npm ci
 npm run build
+# Use a separate, disposable database for the tests. The fixtures clear tables.
+TEST_DATABASE_URL=postgres://localhost/howsafe_test npm test
 DATABASE_URL=postgres://localhost/howsafe npm run migrate
 DATABASE_URL=postgres://localhost/howsafe npm run refresh -- --city=AUSTIN --limit=25 --no-alerts
 DATABASE_URL=postgres://localhost/howsafe npm start
@@ -56,12 +57,14 @@ DATABASE_URL=postgres://localhost/howsafe SMOKE_CITY=AUSTIN SMOKE_LIMIT=25 npm r
 
 ## Railway
 
-Do not deploy from this repo automatically. Create two Hobby services from the same GitHub repo.
+Production uses two services with the same repository, Dockerfile, and PostgreSQL database. Both services have explicit Railway build and deploy settings. The legacy JSON files are examples. Neither service relies on reading them at launch.
+
+For a release, deploy the same tested commit to both `web` and `refresh-cron`. Check the actual commit in each deployment. Verify the web health and statewide data at `/health` and `/ready`. Check `/ready/alerts` and the next scheduled worker log for delivery failures or a stale import. See [accounts and billing](ALERTS.md) for the production integration settings.
 
 **Web service**
 
 - Root directory: repository root (Dockerfile copies `server/`, `grade.js`, `styles.css`)
-- The root `railway.json` only specifies the shared build. Configure the start command and health check on the web service.
+- Set the Dockerfile, start command and health check directly on the web service. Route the apex and www hosts to this service.
 - Builder: Dockerfile at `server/Dockerfile`
 - Start: `node dist/web.js` (image workdir `/app/server`)
 - Healthcheck: `/health`
@@ -88,9 +91,9 @@ Do not deploy from this repo automatically. Create two Hobby services from the s
 
 Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv `--city=AUSTIN --limit=25 --no-alerts`.
 
-### Alerts (when `RESEND_API_KEY`, `ALERTS_FROM`, and `TOKEN_SECRET` are set)
+### Email alerts and Plus
 
-- Per-facility form on `/tx/{operation_number}` (hidden when the facility is no longer in Texas records)
+- Per-facility sign-in link on `/tx/{operation_number}` (hidden when the facility is no longer in Texas records)
 - [Clerk](ALERTS.md) authenticates alert accounts. Parents choose Follow after signing in.
 - The email link displays a confirmation page. An unsubscribe POST stops alerts and clears the list.
 - A successful statewide refresh immediately checks new violations. Each followed daycare tracks its last emailed event independently.
@@ -102,7 +105,7 @@ Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv
 
 History is kept. Rows are never deleted; `removed_from_source` is set when a key disappears from SODA.
 
-Tables: `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (stable hashed unsubscribe token), `subscriptions` (`last_event_id` per facility), `sms_attempts`, plus `email_log` for the digest cap.
+The directory uses `facilities`, `inspections`, `violations` (each with `raw` JSONB, `content_hash`, `first_seen`, `last_seen`), `refresh_runs`, `diff_events` (`alertable`), `subscribers` (stable hashed unsubscribe token), `subscriptions` (`last_event_id` per facility), `sms_attempts`, plus `email_log` for the digest cap. The signed integrations use `clerk_identities`, `clerk_sessions`, `plus_events` and `plus_subscriptions`. The latest scheduled check is in `alert_health`.
 
 Diff events (`new_violation`, `violation_corrected`, `license_status_changed`, `new_inspection`, `facility_removed`) are keyed by `(event_type, source_key, content_hash)` so a SODA rewrite of the same business fields is a no-op.
 

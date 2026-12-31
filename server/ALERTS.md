@@ -1,28 +1,60 @@
-# HowSafe alerts
+# SafeDaycares alerts
 
-Parents can search without signing in. Only /alerts uses Clerk. The hosted sign-in page returns parents to the selected daycare. To enroll, they explicitly choose Follow. The application uses the Clerk user ID, an active session and a verified primary email matching a verified Google connection. This release delivers alerts by email to the verified Google address. Legacy sign-in links and session cookies no longer work. Existing subscriber rows are never auto-linked by matching email. Manually reconcile any legacy paying accounts before enabling sign-in.
+[Search Texas](https://safedaycares.com/) without an account. [My alerts](https://safedaycares.com/alerts) uses Google sign-in through Clerk. The return link preserves the selected daycare. A parent must choose Follow before we send updates. Accounts use a stable Clerk user ID and a verified primary email matching a verified Google connection. Legacy accounts require manual reconciliation. Never link one by its email alone.
 
-## Plans
+## Plans and cancellation
 
-The first daycare is free. Plus adds four for a total of five at US $10 per month. Limits apply per verified email account.  Search matches Texas ZIP codes, cities and names. There is no background location tracking.
+Each account gets one daycare free. Plus adds four more for a total of five at US $10 per month. Search by Texas ZIP, city or name. The site does not track location in the background.
 
-Plus stays available through the paid period while Stripe reports an active subscription. When access ends, only the first saved daycare receives alerts. The rest remain visible as paused. Removing the first promotes the next saved daycare. If Plus resumes, undelivered changes for retained daycares may appear in the next check. Unsubscribing from alerts clears the list. Parents must cancel billing separately in the Stripe portal. Use a dedicated Stripe customer for each account.
+Stripe must confirm payment and an active subscription. Cancellation at period end preserves the paid period. Once access ends, the first saved daycare stays active and the others pause. Removing the first promotes the next one. Resuming Plus may deliver outstanding changes. Unsubscribing clears follows and leaves billing intact. Parents can manage a subscription in My alerts or use the verified-email portal on [Support](https://safedaycares.com/support) if they cannot sign in.
 
-## Setup and staged verification
+## Production settings
 
-1. Configure a working HTTPS domain and set `PUBLIC_BASE_URL` to its exact origin. Redirect alternate hosts there. Keep the same PostgreSQL database, token secret and email settings on web and scheduled refresh services. Keep authentication links out of logs. Configure secrets through the host. Never put keys in source control.
-2. Run the migrations before processing traffic. Both entry points already call the migrator. Configure the refresh service separately using the settings in server/railway.cron.json. Run node dist/refresh.js --scheduled every 15 minutes. This checks the Texas violation feed publication time and retries outstanding deliveries. A changed publication triggers an immediate full import. The first check after 11 UTC also refreshes every day. Never set city or row limits on that service. Its first successful import creates a baseline. Following a record starts with future changes.
-3. Set `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and the full `CLERK_SIGN_IN_URL` on web, and set CLERK_SECRET_KEY on the worker for a fresh identity check before each send. Get the portal URL from the [Clerk Account Portal](https://clerk.com/docs/guides/account-portal/direct-links). Enable only Google for signup and sign-in. Disable email codes, links, passwords, phone sign-in and all other identity providers. Verify these settings in the [Clerk dashboard](https://clerk.com/docs/guides/configure/auth-strategies/sign-up-sign-in-options). Set the allowed return origin to the public app and test sign-in, sign-out, account isolation, primary-email changes and expired sessions with a development instance. Keep the site on one canonical HTTPS origin. Set `RESEND_API_KEY`, verified `ALERTS_FROM` and a strong `TOKEN_SECRET` on web and refresh services. Resend delivers violation alerts only. Test unsubscribe from a controlled inbox. Review the 100 daily email budget before expanding access. Delivery is held when Clerk cannot confirm the active account and exact Google email. Reconcile account deletions with Stripe billing before enabling live payments.
-4. Launch email only. Keep ENABLE_SMS unset or false on both services. No phone verification or messaging account is needed. Existing email subscribers continue receiving emails. Accounts that selected texts alone or paused alerts must opt in to email. Confirm the Resend sending subdomain and set ALERTS_FROM to a sender under that verified domain. Test with a controlled inbox before inviting families.
-5. For Plus, create a fixed recurring USD 10.00 monthly price in Stripe test mode. Enable card payments and configure the [customer portal](https://docs.stripe.com/customer-management/integrate-customer-portal) to allow cancellation at period end and payment updates. Disable quantity and price changes. Set `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` and `STRIPE_WEBHOOK_SECRET` on the web service. Configure [signed webhook delivery](https://docs.stripe.com/webhooks) to `/hooks/stripe` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. Checkout redirects never grant access. Verify renewal, cancellation and payment failure in test mode before using live credentials.
-6. Check delivery failures, unsubscribes and queued messages. The app caps transactional emails at 100 per UTC day. Resend’s account also has a 3,000 per month limit shared across projects. Monitor both quotas. Provider acceptance does not prove inbox delivery.
+Use the service environment for credentials. Keep all tokens, signing secrets and webhook bodies out of logs and source control. Set `PUBLIC_BASE_URL=https://safedaycares.com`. The apex and www must both have valid certificates. Redirect www to the apex. Both entry points run the database migrations.
 
-To test locally, run `npm ci`, `npm run build` and `npm test` in this directory with `TEST_DATABASE_URL` set to an **isolated disposable PostgreSQL database**. Tests clear fixture tables and simulate providers without real credentials. Run `node test/grade.test.js` from the project root.
+| Where | Variables |
+| --- | --- |
+| Web and worker | `DATABASE_URL`, `PUBLIC_BASE_URL`, `TOKEN_SECRET`, `ALERTS_FROM`, `RESEND_API_KEY`, `CLERK_INSTANCE_ID`, `ENABLE_SMS=false` |
+| Web sign-in | `CLERK_PUBLISHABLE_KEY`, `CLERK_SIGN_IN_URL`, `CLERK_WEBHOOK_SIGNING_SECRET` |
+| Web billing | `STRIPE_PRICE_ID`, `STRIPE_PAYMENT_LINK_ID`, `STRIPE_PAYMENT_LINK_URL`, `STRIPE_PORTAL_URL`, `STRIPE_WEBHOOK_SECRET` |
 
-## Verify the Texas launch
+Keep `TOKEN_SECRET` stable across services and releases. It protects unsubscribe links and payer matching. The hosted integrations use provider signatures and public sign-in or checkout URLs. Leave the optional API secret keys unset in this mode.
 
-Use a separate sandbox deployment and database for a complete checkout test. Keep sandbox IDs and signing secrets out of production. Configure the sandbox destination at the sandbox site's `/hooks/stripe` path and use its own signing secret. Use a restricted Stripe key with access to prices, customers, subscriptions, Checkout Sessions and portal sessions. Set `STRIPE_PORTAL_CONFIGURATION_ID` to the dedicated Plus portal configuration to isolate cancellation and payment-method settings from other products. If omitted, Stripe uses the account default.
+### Google and Clerk
 
-Checkout uses direct card payments and explicitly disables Managed Payments for this session. It does not change account defaults. Confirm the merchant and tax setup before enabling live checkout. Confirm the live price and portal are in the same mode as the credentials. Test a decline, renewal and cancellation at period end. Check that a late webhook cannot restore Plus after a failed payment and that unsubscribing keeps billing available. Verify the policy pages at `/privacy`, `/terms` and `/support` before enabling sign-in.
+Select Google only in [Clerk sign-in settings](https://clerk.com/docs/guides/configure/auth-strategies/sign-up-sign-in-options). Use the instance's Google callback URL for the OAuth web client. Set the public app as the allowed return origin. Use the exact [account portal sign-in URL](https://clerk.com/docs/guides/account-portal/direct-links). Configure the matching instance's signed endpoint at `/hooks/clerk` with these eight events.
 
-Use `/health` for web process health and `/ready` for the statewide snapshot. Monitor `/ready/alerts` separately once alert sign-in is enabled. It returns HTTP 503 until accounts and worker settings are present, the latest scheduled poll is within 45 minutes, the snapshot is fresh, and the last check completed without an import error, failed delivery or queued digest. A scheduled poll updates this status even when Texas data is unchanged. Only the latest check is stored. Configure an external uptime monitor to notify the operator on failure. An idle worker can pass these checks without a send, so the endpoint cannot verify credentials, domain authentication or inbox delivery.
+- `user.created`, `user.updated`, `user.deleted`, `user.merged`
+- `session.created`, `session.ended`, `session.removed`, `session.revoked`
+
+The server checks the browser token against the Clerk issuer's public keys, the allowed origin, and the active session in the signed event store. The worker checks the latest verified email for the same instance before sending. Logging out leaves follows active. A deletion or loss of Google verification blocks delivery. Handle billing separately if a customer deletes a login.
+
+### Stripe
+
+Configure a single recurring USD 10 monthly price and a fixed quantity of one. Use the matching Payment Link ID and unmodified URL, with `application=safedaycares` in subscription metadata. The post-payment redirect is `https://safedaycares.com/alerts?notice=returned#plan`. Exclude Checkout IDs from the URL. The site supplies an opaque reference and locks the Google email. Keep the [billing portal](https://docs.stripe.com/customer-management/integrate-customer-portal) login in the same mode. Allow payment method updates and cancellation at period end. Disable price and quantity changes. The merchant's one-subscription setting redirects existing subscribers to the portal. Review its account-wide effect before adding other products.
+
+Configure [signed delivery](https://docs.stripe.com/webhooks) to `/hooks/stripe` at the tested event API version `2026-09-30.endive`. Subscribe to these 18 events.
+
+- `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`
+- `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`
+- `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.voided`, `invoice_payment.paid`
+- `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, `radar.early_fraud_warning.created`, `radar.early_fraud_warning.updated`
+
+The return URL only requests a status check. Verified events control access. Replaying an event is safe. An unreferenced purchase can be claimed by the matching verified Google email. A referenced purchase with a mismatched payer needs operator review. Use the Stripe dashboard for payment or refund questions and check delivery attempts before retrying a payment. Review tax settings with the merchant before changing totals. The fixed-price integration checks for an exact USD 10 payment.
+
+### Email and scheduled checks
+
+Run `node dist/refresh.js --scheduled` on the separate worker every 15 minutes. Leave city and row limits unset. A changed Texas publication triggers an import. The first check after 11 UTC refreshes daily. The initial successful import creates a baseline. Following starts with future changes. Unchanged polls retry pending sends.
+
+Use a verified sender under `alerts.safedaycares.com`. The separate `support@safedaycares.com` reply address forwards through Cloudflare to the operator. Keep the sending subdomain's DNS records intact when changing mail routing. Check failures, unsubscribes and queued mail. The app caps transactional email at 100 per UTC day. The provider's monthly budget is shared. Acceptance by the provider does not prove inbox delivery.
+
+## Verify a release
+
+1. Run `node test/grade.test.js` at the repository root. Run `npm ci`, `npm run build` and `npm test` in `server/`. Set `TEST_DATABASE_URL` only to a **disposable PostgreSQL database**. The tests clear fixture tables.
+2. Use a separate sandbox database and provider credentials. Test a decline, successful purchase, fifth and sixth follows, renewal failure, replayed events, cancellation and a refund. Verify the first daycare stays active after access ends. Check unsubscribe and sign-out independently.
+3. Verify `/privacy`, `/terms`, `/support`, the Google return, and the amount and email on the live Stripe form. Keep test cards out of live mode.
+4. Check `/health`, `/ready` and `/ready/alerts`. The last returns 503 if account settings, worker settings, a poll within 45 minutes, a fresh import or successful delivery checks are missing. It reports the latest check only. An idle worker cannot verify provider credentials, DNS or a real inbox.
+
+## Other deployments
+
+Existing installations using `CLERK_SECRET_KEY` on both services can use the Clerk backend API for identity checks. With the Payment Link settings omitted, `STRIPE_SECRET_KEY` and optionally `STRIPE_PORTAL_CONFIGURATION_ID` enable server-created Checkout and portal sessions. These modes have separate reconciliation paths. Plan an account and subscription migration before switching a live installation.

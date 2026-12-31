@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { verifyRecipient } from "./clerk.js";
 import { transaction } from "./follows.js";
-import { FREE, PLUS, alertsConfigured, smsConfigured, EMAIL_DAILY_CAP, publicBaseUrl } from "./config.js";
+import { FREE, PLUS, alertsConfigured, smsConfigured, EMAIL_DAILY_CAP, SUPPORT_EMAIL, publicBaseUrl } from "./config.js";
 import { twilioDelivery, stopTexts, type Sms } from "./sms.js";
 import { getPool } from "./db.js";
 import { digestEventLabel, renderViolationEmail } from "./violationEmail.js";
@@ -33,6 +33,7 @@ export function defaultSendEmail(env: NodeJS.ProcessEnv = process.env): SendEmai
       body: JSON.stringify({
         from: msg.from,
         to: [msg.to],
+        reply_to: SUPPORT_EMAIL,
         subject: msg.subject,
         html: msg.html,
         headers: msg.headers,
@@ -137,19 +138,26 @@ export async function sendAlertDigest(opts: {
   const verify = opts.verify ?? verifyRecipient(env, db);
   const textsEnabled = smsConfigured(env);
   const remaining = await remainingDigestToday(db);
+  // A signed user deletion or loss of verification deliberately holds delivery.
+  // Missing identity data still goes through verification and raises a failure.
+  const instance = !opts.verify && !env.CLERK_SECRET_KEY ? env.CLERK_INSTANCE_ID : null;
   const pending = await db.query(
     `SELECT s.id, channel
      FROM subscribers s
      CROSS JOIN (VALUES ('email'),('sms')) AS channels(channel)
      WHERE s.confirmed_at IS NOT NULL AND s.unsubscribed_at IS NULL AND s.delivery IN (channel, 'both')
        AND (channel='email' OR $1::boolean)
+       AND NOT EXISTS (
+         SELECT 1 FROM clerk_identities i WHERE i.instance_id=$2 AND i.user_id=s.clerk_user_id
+           AND (i.deleted OR i.verified_email IS DISTINCT FROM s.email)
+       )
        AND EXISTS (
          SELECT 1 FROM subscriptions ss JOIN diff_events e ON e.operation_number=ss.operation_number
          WHERE ss.subscriber_id=s.id AND e.alertable AND e.event_type='new_violation'
            AND e.id > CASE WHEN channel='sms' THEN ss.sms_last_event_id ELSE ss.last_event_id END
        )
      ORDER BY s.id,channel`,
-    [textsEnabled],
+    [textsEnabled, instance ?? null],
   );
 
   const send = opts.sendEmail || defaultSendEmail(env);

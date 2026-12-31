@@ -1,7 +1,7 @@
-import { accountsConfigured, hostedBilling } from "./config.js";
+import { accountsConfigured, hostedBilling, SUPPORT_EMAIL } from "./config.js";
 import { layout } from "./html.js";
 
-const contact = '<a href="mailto:support@blankpapers.co">support@blankpapers.co</a>';
+const contact = `<a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>`;
 const cancel = "Open My alerts, choose Manage billing or cancel Plus, then confirm cancellation in Stripe. You keep Plus through the paid period. After that, the first daycare stays active and the others pause.";
 const refunds = `Email ${contact} with your account email and the charge date. We review refund requests case by case and honor all refund rights under applicable law. Cancellation alone does not issue a refund.`;
 
@@ -12,7 +12,8 @@ const pages = {
     sections: [
       ["Public records and visits", "We keep current and historical Texas licensing records, including published provider details and findings. Our hosting provider, Railway, processes requests to run the site. Request logs may include your IP address, search terms and visited URLs. We use request data for troubleshooting and abuse prevention."],
       ["Accounts and email", "Google and Clerk handle sign-in. Clerk uses cookies to manage your session. We store your Clerk ID, email address, followed daycares, alert preferences and delivery history. Before sending alerts through Resend, we check your address against the latest verification information received from Clerk. Messages include daycare names and details of new findings."],
-      ["Payments", "Stripe processes payment details and manages subscriptions. We share your email and account identifier with Stripe and store billing identifiers and subscription status. Enter card details only on Stripe’s checkout or billing page."],
+      ["Payments", "Stripe processes payment details and manages subscriptions. We share your email and a checkout reference with Stripe and store billing identifiers, payment status and subscription dates. Enter card details only on Stripe’s checkout or billing page."],
+      ["Contacting support", "Cloudflare forwards messages sent to our support address to the service operator. Include only what we need to help you. Please leave out card numbers, passwords and information about children."],
       ["Your choices", `Removing a daycare stops future alerts for that record. Unsubscribing clears your list. These actions leave your account and any Plus subscription in place. We retain account and delivery records to operate the service and resolve issues. To request access, a correction or deletion, email ${contact}. We may verify your identity and keep records needed for billing, dispute resolution or legal obligations.`],
     ],
   },

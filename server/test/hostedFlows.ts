@@ -5,6 +5,7 @@ import type pg from "pg";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import Stripe from "stripe";
 import { hostedClerkProvider } from "../src/clerkEvents.js";
+import { sendAlertDigest } from "../src/alerts.js";
 import { verifyRecipient } from "../src/clerk.js";
 import { billingConfigured, accountsConfigured, clerkFrontend } from "../src/config.js";
 import { createApp } from "../src/web.js";
@@ -159,6 +160,34 @@ export function hostedFlows(
     assert.ok(!await verify(user.id, email));
   });
 
+  run("Google revocation blocks sessions and disabled identities hold delivery without losing pending mail", async (a) => {
+    await a.login();
+    assert.equal((await a.post("/alerts/add", { number: "810001" })).headers.get("location"), "/alerts?notice=added");
+    const event = async (key: string) => pool().query(
+      `INSERT INTO diff_events (event_type,operation_number,source_key,content_hash,payload,alertable)
+       VALUES ('new_violation','810001',$1,'test','{}',true)`, [key],
+    );
+    const recipients: string[] = [];
+    const send = (instance = env.CLERK_INSTANCE_ID) => sendAlertDigest({
+      env: { ...env, CLERK_INSTANCE_ID: instance }, db: pool(),
+      sendEmail: async (msg) => { recipients.push(msg.to); },
+    });
+    assert.equal(await a.clerk("session.revoked", { ...session, status: "revoked" }), 200);
+    assert.equal(await a.clerk("session.created", session), 200);
+    assert.ok(!(await a.status()).signedIn);
+    await event("held");
+    assert.equal((await send("ins_wrong")).failed, 1);
+    await a.clerk("user.updated", { ...user, updated_at: user.updated_at + 1, locked: true });
+    assert.deepEqual(await send(), { sent: 0, failed: 0, queued: 0 });
+    await a.clerk("user.updated", { ...user, updated_at: user.updated_at + 2 });
+    assert.equal((await send()).sent, 1);
+    assert.equal((await send()).sent, 0);
+    await a.clerk("user.deleted", { id: user.id });
+    await event("deleted");
+    assert.deepEqual(await send(), { sent: 0, failed: 0, queued: 0 });
+    assert.deepEqual(recipients, [email]);
+  });
+
   run("hosted checkout binds an opaque reference and replays never duplicate access or billing", async (a) => {
     await a.login();
     assert.equal((await a.post("/alerts/upgrade", {}, "https://other.example.org")).status, 403);
@@ -200,6 +229,46 @@ export function hostedFlows(
     await a.stripe("invoice.paid", invoice, { time: 10 });
     assert.ok(!(await a.status()).paid);
     assert.match(await (await a.get("/alerts")).text(), /Paused/);
+  });
+
+  run("hosted purchases cannot be claimed with another payer or the wrong checkout reference", async (a) => {
+    await a.login();
+    const { sub, checkout, invoice } = payment(a.now);
+    const url = new URL((await a.post("/alerts/upgrade")).headers.get("location")!);
+    const reference = url.searchParams.get("client_reference_id")!;
+    for (const [n, data] of [
+      { customer_details: { email: "other@example.org" }, client_reference_id: reference },
+      { customer_details: { email: "other@example.org" } },
+      { client_reference_id: "unknown" },
+    ].entries()) {
+      const id = "sub_test" + n;
+      await a.stripe("customer.subscription.created", { ...sub, id });
+      await a.stripe("invoice.paid", { ...invoice, id: "in_test" + n, parent: { subscription_details: { subscription: id } } });
+      await a.stripe("checkout.session.completed", { ...checkout, ...data, subscription: id, invoice: "in_test" + n });
+      assert.ok(!(await a.status()).paid);
+    }
+    assert.equal((await pool().query("SELECT 1 FROM plus_subscriptions")).rowCount, 0);
+    assert.equal((await a.post("/alerts/upgrade")).headers.get("location"), url.href);
+  });
+
+  run("a pending payment and an invalid quantity cannot activate Plus", async (a) => {
+    await a.login();
+    const { sub, item, checkout } = payment(a.now);
+    const invalid = { ...sub, items: { data: [{ ...item, quantity: 2 }] } };
+    await a.stripe("customer.subscription.created", invalid);
+    await a.stripe("checkout.session.completed", { ...checkout, payment_status: "unpaid" });
+    assert.ok(!(await a.status()).paid);
+    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Check payment again/);
+    await a.stripe("checkout.session.async_payment_failed", { ...checkout, payment_status: "unpaid" }, { time: 1 });
+    assert.ok(!(await a.status()).paid);
+    await a.stripe("checkout.session.async_payment_succeeded", checkout, { time: 2 });
+    assert.ok(!(await a.status()).paid);
+    await a.stripe("customer.subscription.updated", sub, { time: 3 });
+    assert.ok((await a.status()).paid);
+    await a.stripe("customer.subscription.paused", { ...sub, status: "paused" }, { time: 4 });
+    assert.ok(!(await a.status()).paid);
+    await a.stripe("customer.subscription.resumed", sub, { time: 5 });
+    assert.ok((await a.status()).paid);
   });
 
   run("subscription updates alone cannot renew Plus and dispute or full refund stops the affected payment", async (a) => {

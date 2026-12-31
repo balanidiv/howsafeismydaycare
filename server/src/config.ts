@@ -17,6 +17,7 @@ export const HHSC_RECORD = "https://childcare.hhs.texas.gov/Public/InspectionAnd
 
 export const SITEMAP_CHUNK = 45_000;
 export const EMAIL_DAILY_CAP = 100;
+export const SUPPORT_EMAIL = "support@safedaycares.com";
 export const MCP_RATE_MAX = 60;
 export const MCP_RATE_WINDOW_MS = 5 * 60 * 1000;
 export const SODA_PAGE_SIZE = 5_000;

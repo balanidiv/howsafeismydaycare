@@ -226,15 +226,17 @@ export function dashboard(opts: {
     ${saved.length > FREE ? "<small>The first daycare stays free. If Plus ends, the others pause. Remove the first to move the next one into your free spot.</small>" : ""}
   </section>`
     : "";
-  const end = account.paid_until?.toLocaleDateString("en-US", {
+  const end = account.paid_until?.toLocaleString("en-US", {
     year: "numeric", month: "long", day: "numeric", timeZone: "America/Chicago",
+    hour: "numeric", minute: "2-digit", timeZoneName: "short",
   });
   const paidCopy = account.cancelling
     ? `Plus ends ${end ? "on " + end : "at the end of your paid period"}. Your first daycare stays free.`
     : `Follow up to five daycares. Renews at $10/month${end ? " on " + end : ""} until you cancel.`;
   let planDetails = `<p>Check your payment status in Stripe before starting a new subscription.</p>`;
   if (account.paid) planDetails = `<p>${paidCopy}</p>`;
-  else if (pending) planDetails = `<p role="status" data-checking-payment>Checking your payment with Stripe. This page will update automatically.</p>`;
+  else if (pending) planDetails = `<p role="status" data-checking-payment>Checking your payment with Stripe. This page will update automatically.</p>
+    <p><a href="/alerts?notice=returned#plan">Check payment again</a></p>`;
   else if (canUpgrade) planDetails = `<p>Add four more daycares for $10/month. Renews monthly until you cancel in Stripe. <a href="/terms">Cancellation and refund terms</a></p>
     ${form("upgrade", "Upgrade with Stripe")}
     <small>Use ${esc(account.email)} at checkout. You’ll review the subscription before paying.</small>`;
@@ -267,7 +269,7 @@ export function dashboard(opts: {
       ${banner(notice === "returned" && account.paid ? "activated" : notice === "activated" ? "" : notice, env)}
       ${delivery(account, env)}
       ${!saved.length && !account.paid ? "<p>Follow one daycare free.</p>" : ""}
-      ${pending || notice === "returned" ? plan : ""}
+      ${notice === "returned" ? plan : ""}
       ${following}
       ${search}
       ${notice === "returned" ? "" : plan}

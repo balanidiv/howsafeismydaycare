@@ -47,6 +47,7 @@ test("multiple violations preserve each record, the official HHSC link and a sin
   );
   assert.equal(result.subject, "2 new Texas daycare violations");
   assert.match(result.html, /New severe finding/);
+  assert.match(result.html, /support@safedaycares\.com/);
   assert.match(result.html, /New finding/);
   assert.match(result.html, /Daycare #101/);
   assert.match(result.html, /Example Place/);

@@ -1,8 +1,10 @@
 # HowSafe Texas
 
+[Visit SafeDaycares](https://safedaycares.com/) · [Email alerts and Plus](https://safedaycares.com/alerts#plan) · [Get help or manage billing](https://safedaycares.com/support)
+
 [Try the fictional prototype](https://balanidiv.github.io/howsafeismydaycare/server/demo/) or read the [feature list](FEATURES.md). The demo runs in one browser tab. Reload to start over. No login, card, or email is required.
 
-The [Texas server](server/README.md) contains the public directory, grades, scheduled imports, read-only MCP tools and [optional accounts and email subscriptions](server/ALERTS.md). The root static site is a separate, older lookup with a different grading model.
+The [Texas server](server/README.md) contains the public directory, grades, scheduled imports, read-only MCP tools and [optional accounts and email subscriptions](server/ALERTS.md). The old GitHub Pages lookup now forwards visitors to the live Texas directory.
 
 ## Preview in a cloud task
 

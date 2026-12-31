@@ -6,6 +6,7 @@
   const pending = document.querySelector("[data-checking-payment]");
   const status = document.querySelector("[data-session-status]");
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const paymentHelp = "Payment confirmation is taking longer than usual. Check back in a few minutes. If you were charged, contact support before trying again.";
 
   function announce(message) {
     if (status) {
@@ -21,7 +22,10 @@
       else location.replace("/");
       return;
     }
-    if (!clerk.session) return;
+    if (!clerk.session) {
+      if (pending) pending.textContent = "Sign in with the Google account you used at checkout to check your payment. If you were charged, do not pay again.";
+      return;
+    }
 
     // Clerk refreshes its short-lived same-origin cookie in the background.
     // A tab returning from Google may have outrun the signed identity events.
@@ -42,10 +46,11 @@
         announce("We couldn’t verify this Google account. Try signing out and back in, or contact support.");
         document.querySelector("[data-switch-account]").hidden = false;
       }
-      if (pending) pending.textContent = "Payment confirmation is taking longer than usual. Check back in a few minutes. If you were charged, please contact support before trying again.";
+      if (pending) pending.textContent = paymentHelp;
     }
   } catch {
     if (signOut) announce("We closed your session on this site. To finish signing out, reload this page with cookies enabled.");
+    else if (pending) pending.textContent = paymentHelp;
     else if (signedOut) announce("Google sign-in couldn’t load. Allow cookies for this site and try again.");
   }
 })();
