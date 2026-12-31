@@ -11,6 +11,7 @@ const pages = {
     intro: "You can search Texas daycare records without an account. We use your verified Google email when you choose to follow a daycare.",
     sections: [
       ["Public records and visits", "We keep current and historical Texas licensing records, including published provider details and findings. Our hosting provider, Railway, processes requests to run the site. Request logs may include your IP address, search terms and visited URLs. We use request data for troubleshooting and abuse prevention."],
+      ["Review data", "When a rating or public comment is approved for grading, we keep the location, source link, publication date, rating or sentiment and identifiers to prevent double counting. The grade shows totals and averages. We do not publish contributor identifiers or store review text."],
       ["Accounts and email", "Google and Clerk handle sign-in. Clerk uses cookies to manage your session. We store your Clerk ID, email address, followed daycares, alert preferences and delivery history. Before sending alerts through Resend, we check your address against the latest verification information received from Clerk. Messages include daycare names and details of new findings."],
       ["Payments", "Stripe processes payment details and manages subscriptions. We share your email and a checkout reference with Stripe and store billing identifiers, payment status and subscription dates. Enter card details only on Stripe’s checkout or billing page."],
       ["Contacting support", "Cloudflare forwards messages sent to our support address to the service operator. Include only what we need to help you. Please leave out card numbers, passwords and information about children."],
@@ -49,7 +50,7 @@ export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
   const maps = env.GOOGLE_PLACES_API_KEY && env.GOOGLE_PLACES_BY_OPERATION;
   const mapsNote = path === "/privacy"
     ? 'For participating locations, our server requests a rating and review count from Google using the public place ID. We do not send your email address with the request. Google processes visits to its own links under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.'
-    : 'Use of Google Maps content is subject to the <a href="https://policies.google.com/terms">Google Terms of Service</a>, the <a href="https://www.google.com/help/terms_maps/">Google Maps Additional Terms</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. The Google Maps rating is separate from the HowSafe grade.';
+    : 'Use of Google Maps content is subject to the <a href="https://policies.google.com/terms">Google Terms of Service</a>, the <a href="https://www.google.com/help/terms_maps/">Google Maps Additional Terms</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. Only eligible individual reviews approved for scoring can affect the HowSafe grade.';
   return layout({
     env,
     canonicalPath: path,

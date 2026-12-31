@@ -230,7 +230,11 @@ export function createApp(
       const [inspections, violations, googleListing] = await Promise.all([
         listInspections(db(), facility.operation_id),
         listViolations(db(), facility.operation_id),
-        req.method === "GET" && !prefetch ? ratingFor(facility, clientIp(req)) : undefined,
+        req.method === "GET" &&
+        !prefetch &&
+        !facility.community?.some((item) => item.kind === "google-reviews")
+          ? ratingFor(facility, clientIp(req))
+          : undefined,
       ]);
       res
         .set("Cache-Control", "private, no-store")

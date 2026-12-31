@@ -801,6 +801,102 @@ dbTest("approved evidence replaces a single matching location and can be withdra
 });
 
 dbTest(
+  "Google review imports protect the current location, recalculate after a move and support withdrawal",
+  async () => {
+    const { replaceEvidence } = await import("../src/community.js");
+    const { gradeFacility } = await import("../src/grade.js");
+    const { applyFacilityWrites } = await import("../src/upsert.js");
+    const number = "fixture-google-score";
+    await seedFacility(number);
+    const address = "100 Main St, Austin, TX 78704";
+    const refresh = (location: string, capacity: string) =>
+      transaction(db(), (client) =>
+        applyFacilityWrites(client, [
+          {
+            kind: "facility",
+            key: "op-" + number,
+            row: {
+              operation_id: "op-" + number,
+              operation_number: number,
+              operation_name: "Seed Care",
+              operation_type: "Licensed Center",
+              operation_status: "Y",
+              city: "Austin",
+              zipcode: "78704",
+              location_address: location,
+              total_capacity: capacity,
+            },
+            content_hash: "refresh-" + capacity,
+            isNew: false,
+            hashChanged: true,
+          },
+        ]),
+      );
+    await refresh(address, "30");
+    const published = new Date(Date.now() - 86400000).toISOString();
+    const group = {
+      kind: "google-reviews",
+      profile: { id: "demo_place_001", name: "Seed Care", address: address + ", USA" },
+      scoreUseApproved: true,
+      ratings: [5, 4, 3].map((stars, n) => ({
+        sourceId: "source-" + n,
+        contributorKey: "key-" + n,
+        published,
+        stars,
+        url: "https://example.org/rating/" + n,
+      })),
+    };
+    const input = {
+      operationNumber: number,
+      operationId: "op-" + number,
+      reuseApproved: true,
+      locationChecked: true,
+      items: [group],
+    };
+    const read = async () => {
+      const { rows } = await db().query("SELECT * FROM facilities WHERE operation_number=$1", [number]);
+      return gradeFacility(
+        rows[0],
+        [
+          {
+            activity_id: "clean",
+            activity_date: published,
+            activity_type: "Inspection",
+            violation_found: "No",
+          },
+        ],
+        [],
+      );
+    };
+    assert.equal((await read()).grade.score, 100);
+    await replaceEvidence(db(), input);
+    const first = await read();
+    assert.equal(first.scoringReviews?.rating, 4);
+    assert.equal(first.grade.parts[3].value, 75);
+    assert.equal(first.grade.score, 96);
+    const other = { ...group, profile: { ...group.profile, address: "102 Main St, Austin, TX 78704" } };
+    await assert.rejects(replaceEvidence(db(), { ...input, items: [other] }), /location mismatch/);
+    await assert.rejects(replaceEvidence(db(), { ...input, items: [{ ...group, scoreUseApproved: false }] }));
+    assert.deepEqual(await read(), first);
+    await refresh(address, "35");
+    assert.deepEqual(await read(), first);
+    await refresh(other.profile.address, "40");
+    assert.equal((await read()).grade.score, 100);
+    assert.equal((await read()).scoringReviews, null);
+    await assert.rejects(replaceEvidence(db(), input), /location mismatch/);
+    await replaceEvidence(db(), { ...input, items: [other] });
+    assert.equal((await read()).grade.score, 96);
+    await db().query("UPDATE facilities SET removed_from_source=true WHERE operation_number=$1", [number]);
+    assert.equal((await read()).scoringReviews, null);
+    await assert.rejects(replaceEvidence(db(), { ...input, items: [other] }), /location mismatch/);
+    await replaceEvidence(db(), { ...input, items: [] });
+    await refresh(other.profile.address, "45");
+    assert.equal((await read()).grade.parts[3].value, null);
+    assert.equal((await read()).grade.score, 100);
+  },
+);
+
+dbTest(
   "email plus text only deliver fresh violations and retry the failed channel independently",
   async () => {
     await resetAlertData();

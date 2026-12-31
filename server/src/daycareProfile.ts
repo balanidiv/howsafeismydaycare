@@ -1,7 +1,8 @@
 import googleProfile from "../../google-profile.js";
 import { escapeHtml as esc } from "./html.js";
 import { icon, stars } from "./daycareIcons.js";
-import { type FacilityRow, licenseStatus } from "./queries.js";
+import { gradeFacility } from "./grade.js";
+import { type FacilityRow, type InspectionRow, type ViolationRow, licenseStatus } from "./queries.js";
 
 export type GoogleListing = {
   id: string;
@@ -34,14 +35,13 @@ export function recordAddress(source: string, city: string | undefined) {
   return `${titleWords(street)}, ${displayCity(city)}, TX ${match[2]}`;
 }
 
-export function googleReviews(facility: FacilityRow, sample: boolean, listing?: GoogleListing) {
+export function googleReviews(facility: FacilityRow, sample: boolean, listing?: GoogleListing, recent = false) {
   const profile = googleProfile(facility, listing);
   if (!profile) return "";
   const matched = new URL(profile.href).searchParams.has("query_place_id");
   const href = sample ? `/demo/profile/${encodeURIComponent(facility.operation_number)}` : profile.href;
   const attributes = sample ? 'title="Google profile demo"' : 'target="_blank" rel="noopener noreferrer"';
-  // Only the verified, location-specific Maps result may display an aggregate.
-  // Community evidence is scored separately and is never presented as Google data.
+  // A reviewed batch uses a 730-day window. A live profile average is display-only.
   if (
     !matched ||
     !listing ||
@@ -58,8 +58,28 @@ export function googleReviews(facility: FacilityRow, sample: boolean, listing?: 
   return `<a class="google-profile reviews" href="${esc(href)}" ${attributes}>
     <span class="score">${value.toFixed(1)}<span class="sr"> out of five</span></span>
     ${stars(value)}
-    <span class="google">${total.toLocaleString("en-US")} ${total === 1 ? "review" : "reviews"} on <span translate="no">Google Maps</span></span>${icon("out")}
+    <span class="google">${total.toLocaleString("en-US")} ${recent && !sample ? "recent " : ""}${total === 1 ? "review" : "reviews"} on <span translate="no">Google Maps</span></span>${icon("out")}
   </a>`;
+}
+
+// Only compare fictional records, preserving every other input and safety limit.
+export function sampleReviewComparison(
+  record: { facility: FacilityRow; inspections: InspectionRow[]; violations: ViolationRow[] },
+  grade: ReturnType<typeof gradeFacility>["grade"],
+  now: number,
+) {
+  const { facility, inspections, violations } = record;
+  const baseline = gradeFacility(
+    { ...facility, community: facility.community?.filter((e) => e.kind !== "google-reviews") },
+    inspections,
+    violations,
+    now,
+  ).grade;
+  if (baseline.score === null || grade.score === null) return "";
+  return `<div class="review-comparison">
+    <p>Without reviews <strong>${baseline.letter} · ${baseline.score}/100</strong></p>
+    <p>With reviews <strong>${grade.letter} · ${grade.score}/100</strong></p>
+  </div>`;
 }
 
 function hoursOfDay(value: string | null) {

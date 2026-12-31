@@ -1,6 +1,7 @@
 import { policyPaths, renderPolicy } from "../src/policies.js";
 import { dashboard, signInPage, type Update } from "../src/alertPages.js";
 import { FREE, PLUS } from "../src/config.js";
+import { previewReviews } from "./previewReviews.js";
 import { escapeHtml as esc, layout } from "../src/html.js";
 import { renderAbout, renderFacilityPage, renderHome } from "../src/pages.js";
 import { seed, inspect, type Entry } from "./previewData.js";
@@ -121,25 +122,13 @@ export function previewRouter(
     if (req.path.startsWith("/tx/")) {
       const entry = find(req.path.slice(4));
       if (entry) {
-        const f = entry.facility;
-        const googleListing = f.operation_number === "900001" ? {
-          id: "example_900001", name: f.operation_name!, address: f.location_address!,
-          rating: 4.7, userRatingCount: 38,
-        } : undefined;
         // This route carries its own sample marker and link to the demo controls.
-        return { status: 200, html: renderFacilityPage({ env, q, page, ...entry, sample: true, googleListing }) };
+        return { status: 200, html: renderFacilityPage({ env, q, page, ...entry, sample: true }) };
       }
     }
     if (req.path.startsWith("/demo/profile/")) {
       const item = find(req.path.slice("/demo/profile/".length));
-      if (item) {
-        const r = item.facility;
-        return pageView("Google profile demo",
-          `<h2>${esc(r.operation_name)}</h2><p>${esc(r.location_address)}</p>
-          ${r.operation_number === "900001" ? "<p>4.7 out of 5 from 38 fictional reviews.</p>" : ""}
-          <p>This daycare is fictional. On a real record, this link opens Google Maps with the name and address.</p>
-          <a href="/tx/${esc(r.operation_number)}">Back to daycare</a>`);
-      }
+      if (item) return { status: 200, html: previewReviews(item, env) };
     }
     if (req.path === "/demo") {
       return pageView(

@@ -30,6 +30,24 @@ export type Entry = {
   violations: ViolationRow[];
 };
 
+// The aggregate displayed in the sample and the grade are computed from
+// exactly the same fictional, dated ratings. No live requests or reviewer data.
+function sampleReviews(row: Entry, stars: number[]) {
+  const f = row.facility;
+  row.facility.community!.push({
+    kind: "google-reviews",
+    profile: { id: "example_" + f.operation_number, name: f.operation_name!, address: f.location_address! },
+    scoreUseApproved: true,
+    ratings: stars.map((stars, i) => ({
+      stars,
+      sourceId: "sample-rating-" + i,
+      contributorKey: "demo-parent-" + i,
+      published: date(10 + i * 16),
+      url: `https://example.test/${f.operation_number}/review/${i}`,
+    })),
+  });
+}
+
 export function inspect(row: Entry, days: number, risk?: string) {
   const id = String(row.inspections.length + 1);
   const operation_id = row.facility.operation_id;
@@ -106,9 +124,9 @@ function fixture([name, city, zip]: string[], i: number): Entry {
     violations: [],
   };
   if (i === 0) {
-    // Exercise a corrected violation followed by a clean inspection. The regular
-    // Texas rubric computes the sample's grade, independently of the Maps rating.
+    // Exercise a corrected violation followed by a clean inspection.
     for (const days of [659, 457, 297, 139, 15]) inspect(row, days, days === 139 ? "Medium" : undefined);
+    sampleReviews(row, [...Array(28).fill(5), ...Array(9).fill(4), 3]);
     return row;
   }
   if (i === 3) return row; // Unscored placeholder.
@@ -119,29 +137,22 @@ function fixture([name, city, zip]: string[], i: number): Entry {
       days === 15 ? [undefined, "Low", "High", "Medium"][i % 4] : undefined,
     );
   }
-  if (i % 2 === 0)
+  if (i % 2 === 0) {
+    sampleReviews(row, [5, 5, 4]);
     for (let j = 0; j < 3; j++) {
       const common = {
         published: date(45 + j),
         contributorKey: String(j),
       };
-      row.facility.community!.push(
-        {
-          ...common,
-          url: `https://example.test/${number}/review/${j}`,
-          sourceId: "star" + j,
-          kind: "review",
-          stars: j === 2 ? 4 : 5,
-        },
-        {
-          ...common,
-          url: `https://www.reddit.com/r/fictional_daycare_demo/comments/demo${number}/sample/democomment${j}/`,
-          sourceId: "post" + j,
-          kind: "reddit",
-          sentiment: j === 2 ? "mixed" : "positive",
-        },
-      );
+      row.facility.community!.push({
+        ...common,
+        url: `https://www.reddit.com/r/fictional_daycare_demo/comments/demo${number}/sample/democomment${j}/`,
+        sourceId: "post" + j,
+        kind: "reddit",
+        sentiment: j === 2 ? "mixed" : "positive",
+      });
     }
+  }
   return row;
 }
 

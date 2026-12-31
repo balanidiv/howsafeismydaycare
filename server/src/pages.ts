@@ -1,6 +1,6 @@
 import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js";
 import { icon, stamp, wordmark } from "./daycareIcons.js";
-import { daycareDetails, displayCity, googleReviews, recordAddress, type GoogleListing } from "./daycareProfile.js";
+import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReviewComparison, type GoogleListing } from "./daycareProfile.js";
 import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
 import { accountsConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
@@ -216,12 +216,13 @@ export function renderFacilityPage(opts: {
   const highWithoutDate = violations.filter(
     (d) => String(d.standard_risk_level).trim().toUpperCase() === "HIGH" && !hasValidDate(d),
   ).length;
-  const { grade, driver } = gradeFacility(facility, opts.inspections, opts.violations);
+  const { grade, driver, scoringReviews } = gradeFacility(facility, opts.inspections, opts.violations, now);
   const removed = Boolean(facility.removed_from_source);
   const tileCls = removed ? "g-closed" : grade.cls;
   const zip = zipOf(facility);
   const hhsc = hhscRecordUrl(facility.operation_id);
   const sample = opts.sample === true;
+  const comparison = sample && scoringReviews?.points != null ? sampleReviewComparison(opts, grade, now) : "";
   const officialUrl = sample ? 'href="#state-record"' : `href="${escapeHtml(hhsc)}" target="_blank" rel="noopener"`;
   const last = lastInspection(inspections);
   const flag = (value: string | null) => {
@@ -313,7 +314,7 @@ export function renderFacilityPage(opts: {
     ? "No score"
     : `${grade.letter} · ${grade.score} out of 100`;
   const missing = grade.parts.filter((part) => part.value === null).map(({ name }) =>
-    name.charAt(0).toLowerCase() + name.slice(1),
+    name === rubric.reviews[1] ? name : name.charAt(0).toLowerCase() + name.slice(1),
   );
   const missingList = new Intl.ListFormat("en-US").format(missing);
   const coverage = noScore
@@ -391,7 +392,7 @@ export function renderFacilityPage(opts: {
       </div>
       <div class="contact">
         <p>${escapeHtml(address || "Address not listed")}</p>
-        ${googleReviews(facility, sample, opts.googleListing)}
+        ${googleReviews(facility, sample, scoringReviews ?? opts.googleListing, !!scoringReviews)}
       </div>
       <a class="grade-link grade-tile ${tileCls}" href="#score">
         <span class="sr">HowSafe grade ${noScore ? "unavailable" : grade.letter + ", " + grade.score + " out of 100"}.</span>
@@ -436,7 +437,10 @@ export function renderFacilityPage(opts: {
         ${dateWarning}
         ${ceiling}
         <p>${coverage}</p>
-        <p class="muted">${opts.googleListing ? "The Google Maps rating is separate from the HowSafe grade. " : ""}Texas HHSC does not assign these grades.</p>
+        ${scoringReviews?.points != null ? `<p class="review-weight"><strong>${scoringReviews.userRatingCount} Google reviews</strong> averaged ${scoringReviews.rating.toFixed(2)} stars. That earns ${Number(scoringReviews.points.toFixed(1))} out of 100 for the ${rubric.reviews[0]}% review portion.</p>${comparison}`
+          : scoringReviews ? "<p>Fewer than three Google reviewers qualified. These stars do not affect the grade.</p>"
+          : opts.googleListing ? "<p>The overall Google Maps rating is shown for reference. Only eligible individual reviews count.</p>" : ""}
+        <p class="muted">${sample ? "Fictional record and ratings. " : ""}Texas HHSC does not assign these grades.</p>
         <details>
           <summary>See the score breakdown</summary>
           <table>
@@ -487,7 +491,7 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
     <main class="page grade-guide">
       <p class="crumb"><a href="/">Find a Texas daycare</a></p>
       <h1>How daycare grades work</h1>
-      <p>We use the last 730 days of Texas records and eligible parent feedback. Texas HHSC does not issue these grades. A grade cannot predict safety or tell you whether a daycare is open.</p>
+      <p>We grade the last 730 days of Texas records. Google reviews and public Reddit comments count only when eligible data is available. Texas HHSC does not issue these grades. A grade cannot predict safety or tell you whether a daycare is open.</p>
 
       <section class="record-section">
         <h2>When evidence is limited</h2>
@@ -525,8 +529,9 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
         <p>We use the date of the linked activity, including reports and assessments. We exclude findings with missing or future dates from counts. If we have neither a scored inspection nor a dated violation in the period, we omit count and severity.</p>
         <p>We call High findings severe, Medium High and Medium findings moderate, and Medium Low and Low findings minor. Each finding also shows the state’s original risk level.</p>
         <p>The state records correction and verification dates separately. A missing verification date alone does not mean a problem remains open.</p>
-        <h3>Reviews and public Reddit comments</h3>
-        <p>We use only approved feedback matched to the daycare’s location. We exclude duplicates and count one item per person in each source. Reviews and Reddit comments each need at least three distinct contributors in the scoring period. Otherwise that source shows as unavailable.</p>
+        <h3>Google reviews and public Reddit comments</h3>
+        <p>Only approved reviews for this exact location count. The overall Google Maps average can include older reviews. We use the individual star ratings that qualify in the last 730 days, one per reviewer. Google reviews and Reddit comments each need at least three contributors. We omit a missing source instead of assigning zero.</p>
+        <p>For example, two five-star ratings and one four-star rating earn 100, 100 and 75 points. Their average is 91.7 out of 100. Google reviews have a usual weight of 15%. When another source is missing, the score table shows the adjusted weight.</p>
         <p>These opinions are separate from state findings. Check the official file for current details and ask the daycare about corrections.</p>
       </section>
     </main>

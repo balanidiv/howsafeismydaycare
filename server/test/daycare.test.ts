@@ -8,7 +8,12 @@ import { renderFacilityPage } from "../src/pages.js";
 import { stateDate } from "../src/daycareHistory.js";
 import { createApp } from "../src/web.js";
 
-const demo = () => fresh().rows[0];
+function demo() {
+  // Exercise the Maps fallback independently of the scored-review fixture.
+  const row = fresh().rows[0];
+  row.facility.community = [];
+  return row;
+}
 const googleListing = {
   id: "example_123",
   name: "Acorn & Finch Preschool",
@@ -31,7 +36,9 @@ test("sample record uses the Texas rubric, the correct visit and an isolated Map
   assert.ok("html" in result);
   assert.match(result.html, /Sample record/);
   assert.match(result.html, /Austin daycares/);
-  assert.match(result.html, /89 \/ 100/);
+  assert.match(result.html, /90 \/ 100/);
+  assert.match(result.html, /38 Google reviews/);
+  assert.match(result.html, /92\.8 out of 100 for the 15% review portion/);
   assert.match(result.html, /5 inspections, 1 violation/);
   assert.match(result.html, /details open class="visit"[^>]*1 violation/);
   assert.match(result.html, /The emergency drill log was incomplete\./);
@@ -65,7 +72,9 @@ test("only the exact Google location can show verified star fractions and review
     assert.doesNotMatch(html, /class="stars"|reviews on/);
     assert.match(html, /www\.google\.com\/maps\/search/);
   }
-  const ordinary = renderFacilityPage({ ...fresh().rows[2], env: {} });
+  const row = fresh().rows[2];
+  row.facility.community = row.facility.community?.filter(e => e.kind === "reddit");
+  const ordinary = renderFacilityPage({ ...row, env: {} });
   assert.doesNotMatch(ordinary, /class="stars"/, "Community reviews must never become a Google rating");
   assert.match(render(), /Find on Google Maps/);
 });
@@ -211,6 +220,15 @@ test("the web route renders Maps only for a normal page view and serves the comp
     assert.match(html, /href="\/daycare.css"/);
     assert.doesNotMatch(html, /fake-server-key|href="\/styles.css"/);
     assert.deepEqual(requests, ["https://places.googleapis.com/v1/places/example_123"]);
+    assert.match(html, /89 \/ 100/);
+    assert.match(html, /overall Google Maps rating is shown for reference/);
+    // A vetted set supplies the stars and grade without a second paid lookup.
+    row.facility.community = fresh().rows[0].facility.community;
+    const scored = await (await fetch(url)).text();
+    assert.equal(calls, 1);
+    assert.match(scored, /38 recent reviews on/);
+    assert.match(scored, /90 \/ 100/);
+    assert.doesNotMatch(scored, /demo-parent-|sample-rating-|review-comparison|example\.test\/900001\/review/);
     for (const [path, pattern] of [
       ["/daycare.css", /\.stamp/],
       ["/daycare-client.js", /mountDaycare/],

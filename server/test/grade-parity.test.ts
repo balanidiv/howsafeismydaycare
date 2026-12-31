@@ -65,16 +65,37 @@ test("unscored locations get a clearly provisional letter and high findings cann
 
 test("weights and evidence thresholds affect the actual score", () => {
   const a = [act("1", 2)];
-  const review = { kind: "review", published: daysAgoFromNow(1), stars: 1 };
-  const reddit = { kind: "reddit", published: daysAgoFromNow(2), sentiment: "negative" };
-  const score = (community: unknown[]) => gradeFacility({ community }, a, []).grade;
-  assert.equal(score([review, review, reddit]).coverage, 80);
-  assert.equal(score([review, review, review]).score, 84);
-  const result = score([review, review, review, reddit, reddit, reddit]);
+  const identity = {
+    operation_name: "Test care",
+    location_address: "1 Main St, Austin, TX 78704",
+    city: "Austin",
+    zipcode: "78704",
+  };
+  const ratings = (n: number, days = 1) => ({
+    kind: "google-reviews",
+    scoreUseApproved: true,
+    profile: { id: "test_1", name: identity.operation_name, address: identity.location_address },
+    ratings: Array.from({ length: n }, (_, i) => ({
+      sourceId: String(i),
+      contributorKey: String(i),
+      published: daysAgoFromNow(days),
+      stars: 1,
+    })),
+  });
+  const reddit = [1, 2, 3].map((i) => ({
+    kind: "reddit",
+    contributorKey: String(i),
+    published: daysAgoFromNow(2),
+    sentiment: "negative",
+  }));
+  const score = (community: unknown[]) => gradeFacility({ ...identity, community }, a, []).grade;
+  assert.equal(score([ratings(2), reddit[0]]).coverage, 80);
+  assert.equal(score([ratings(3)]).score, 84);
+  const result = score([ratings(3), ...reddit]);
   assert.equal(result.score, 80);
   assert.equal(result.coverage, 100);
   assert.equal(result.provisional, false);
-  assert.equal(score(Array(3).fill({ ...review, published: daysAgoFromNow(731) })).coverage, 80);
+  assert.equal(score([ratings(3, 731)]).coverage, 80);
 });
 
 test("card driver uses singular violation for a count of one", () => {

@@ -12,11 +12,13 @@ function unpack(r: Row): Row {
   return r.raw && typeof r.raw === "object" ? { ...r, ...r.raw } : r;
 }
 
-export function gradeFacility(facility: Row, inspections: Row[], violations: Row[]) {
+export function gradeFacility(facility: Row, inspections: Row[], violations: Row[], now = Date.now()) {
   const result = calculate(
     inspections.map(unpack),
     violations.map(unpack),
     (facility.community ?? []) as Evidence[],
+    now,
+    facility,
   );
   if (facility.removed_from_source) {
     result.driver = "Archived record. " + result.driver;

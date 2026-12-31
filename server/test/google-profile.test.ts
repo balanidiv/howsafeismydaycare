@@ -35,7 +35,7 @@ test("a different campus or business is never pinned as the center's Google prof
 test("real records have a safe outbound Maps link while the demo stays fictional", () => {
   const state = fresh();
   const row = state.rows[0];
-  const page = renderFacilityPage({ ...row, env: {} });
+  const page = renderFacilityPage({ ...row, facility: { ...row.facility, community: [] }, env: {} });
   assert.match(page, /class="google-profile" href="https:\/\/www.google.com\/maps\/search\/\?api=1&amp;query=Acorn\+%26\+Finch/);
   assert.match(page, /rel="noopener noreferrer">Find on Google Maps/);
   for (const path of ["/tx/900001", "/demo/profile/900001"]) {

@@ -1,4 +1,5 @@
 import type { Evidence } from "./community.js";
+import { googleReviewScore, minimumReviews } from "./googleReviewScore.js";
 
 export const rubric = {
   inspections: [
@@ -18,8 +19,8 @@ export const rubric = {
   ],
   reviews: [
     15,
-    "Parent reviews",
-    "One to five stars converts to 0, 25, 50, 75 or 100. Average the values.",
+    "Google reviews",
+    "Use one rating per reviewer at this location in the last 730 days. At least three reviewers must qualify. One to five stars earn 0, 25, 50, 75 or 100 points. Average those points before rounding.",
   ],
   reddit: [
     5,
@@ -34,7 +35,7 @@ const level = (d: Row) =>
     .toUpperCase()
     .trim()
     .replace(/-/g, " ");
-export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Date.now()) {
+export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Date.now(), facility: Row = {}) {
   const start = now - 730 * 86400000;
   const dated = new Map(acts.map((a) => [a.activity_id, Date.parse(String(a.activity_date))]));
   const recent = (date: number) => date >= start && date <= now;
@@ -60,21 +61,16 @@ export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Dat
   const high = violations.filter((d) => level(d) === "HIGH");
   const uncorrectedHigh = high.some((d) => !d.corrected_date && !d.date_correction_verified);
   const incomplete = defs.filter(missing).length;
-  const current = items.filter((i) => recent(Date.parse(i.published)));
-  const stars = current.flatMap((i) => (i.kind === "review" ? [(i.stars - 1) * 25] : []));
-  const comments = current.flatMap((i) =>
-    i.kind === "reddit" ? [{ positive: 100, mixed: 50, negative: 0 }[i.sentiment]] : [],
+  const scoringReviews = googleReviewScore(facility, items, start, now);
+  const reviewCount = scoringReviews?.userRatingCount ?? 0;
+  const comments = items.flatMap((i) =>
+    i.kind === "reddit" && recent(Date.parse(i.published))
+      ? [{ positive: 100, mixed: 50, negative: 0 }[i.sentiment]] : [],
   );
   function part(key: keyof typeof rubric, value: number | null, detail: string) {
     const [weight, name] = rubric[key];
     return { name, weight, value: value === null ? null : Math.max(0, value), detail };
   }
-  const opinions = (key: "reviews" | "reddit", values: number[]) =>
-    part(
-      key,
-      values.length >= 3 ? values.reduce((a, b) => a + b, 0) / values.length : null,
-      values.length + " eligible" + (values.length < 3 ? " · 3 required" : ""),
-    );
   const divisor = Math.max(1, n);
   const penalties = violations.map((d) => cost[level(d)] ?? 8);
   const worst = Math.max(0, ...penalties);
@@ -87,8 +83,20 @@ export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Dat
     ),
     part("count", n || v ? 100 - (20 * v) / divisor : null, v + " dated"),
     part("risk", n || v ? severity : null, high.length + " High"),
-    opinions("reviews", stars),
-    opinions("reddit", comments),
+    part(
+      "reviews",
+      scoringReviews?.points ?? null,
+      scoringReviews && reviewCount >= minimumReviews
+        ? `${reviewCount} reviews · ${scoringReviews.rating.toFixed(1)} of 5 stars`
+        : reviewCount
+          ? `${reviewCount} eligible · ${minimumReviews} required`
+          : "No eligible review data",
+    ),
+    part(
+      "reddit",
+      comments.length >= 3 ? comments.reduce((a, b) => a + b, 0) / comments.length : null,
+      comments.length + " eligible" + (comments.length < 3 ? " · 3 required" : ""),
+    ),
   ];
   const coverage = parts.reduce((sum, p) => sum + (p.value === null ? 0 : p.weight), 0);
   const raw = coverage
@@ -130,6 +138,7 @@ export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Dat
       ? (reason ? reason + ". " : "") + "A reported violation has no linked finding"
       : reason || v + " violation" + (v === 1 ? "" : "s") + " in the last 24 months";
   return {
+    scoringReviews,
     grade: {
       letter,
       score,
