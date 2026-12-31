@@ -117,6 +117,51 @@ export function hostedFlows(
     });
   }
 
+  run("HHSC short numbers and compact pairs resolve to the same daycare without changing follow IDs", async (a) => {
+    await a.login();
+    await pool().query(`UPDATE facilities SET operation_number='76543- 21', operation_name='Pine School'
+      WHERE operation_number='810001'`);
+    // Numeric searches can also match a ZIP or a different provider's database ID.
+    await pool().query(`UPDATE facilities SET operation_id='76543', operation_name='Acorn Center', zipcode='76543'
+      WHERE operation_number='810002'`);
+    try {
+      for (const query of ["76543", "76543-21", "76543- 21", "76543 – 21"]) {
+        const encoded = encodeURIComponent(query);
+        for (const route of ["/", "/alerts"]) {
+          const page = await a.get(route + "?q=" + encoded);
+          assert.equal(page.status, 200);
+          const html = await page.text();
+          assert.ok(html.includes("Pine School") && html.includes("Operation #76543- 21"));
+          if (query === "76543") assert.ok(html.indexOf("Pine School") < html.indexOf("Acorn Center"));
+          else assert.ok(!html.includes("Acorn Center"));
+        }
+        const direct = await a.get("/tx/" + encoded + "?q=Austin&page=2");
+        if (query === "76543- 21") {
+          assert.equal(direct.status, 200);
+          assert.match(await direct.text(), /HHSC may show this as operation #76543/);
+        } else {
+          assert.equal(direct.status, 302);
+          assert.equal(direct.headers.get("location"), "/tx/76543-%2021?q=Austin&page=2");
+        }
+      }
+      assert.equal((await a.get("/tx/7654")).status, 404);
+      assert.equal((await a.get("/tx/76543-22")).status, 404);
+      // A forged or stale form using just the prefix cannot attach to a new location.
+      assert.equal((await a.post("/alerts/add", { number: "76543" })).headers.get("location"), "/alerts?notice=unavailable");
+      assert.equal((await a.post("/alerts/add", { number: "76543- 21" })).headers.get("location"), "/alerts?notice=added");
+      assert.equal((await pool().query("SELECT operation_number FROM subscriptions")).rows[0].operation_number, "76543- 21");
+      await pool().query(`UPDATE facilities SET operation_number='76543- 22' WHERE operation_number='810003'`);
+      assert.equal((await a.get("/tx/76543")).status, 404);
+      assert.equal((await a.get("/tx/76543-21")).status, 302);
+      await pool().query(`UPDATE facilities SET operation_number='76543' WHERE operation_number='810004'`);
+      assert.equal((await a.get("/tx/76543")).status, 200);
+    } finally {
+      // Restore numbers used by the surrounding test fixtures.
+      await pool().query(`DELETE FROM subscriptions;
+        DELETE FROM facilities WHERE operation_number IN ('76543', '76543- 21', '76543- 22', '810002')`);
+    }
+  });
+
   run("hosted Google login requires a signed active session plus current verified primary Google email", async (a) => {
     assert.ok(accountsConfigured(env) && billingConfigured(env));
     assert.ok(!accountsConfigured({ ...env, PUBLIC_BASE_URL: "https://other.org" }));

@@ -43,6 +43,22 @@ function displayAddress(address: string | null | undefined, zip: string): string
   return addr ? `${addr}${/\bTX$/i.test(addr) ? " " : ", "}${zip}` : zip;
 }
 
+// HHSC dates describe calendar days. A correction at midnight on the day
+// of an afternoon inspection is not a discrepancy.
+function dateOrderNote(row: ViolationRow, activity: string | null | undefined) {
+  function day(value: string | null | undefined) {
+    return value ? Date.parse(value.slice(0, 10)) : NaN;
+  }
+  const checked = day(activity);
+  const corrected = day(row.corrected_date);
+  const verified = day(row.date_correction_verified);
+  if (corrected < checked || verified < checked) {
+    return "The state lists a correction or verification before the activity date.";
+  }
+  if (verified < corrected) return "The state lists verification before the correction date.";
+  return "";
+}
+
 function riskClass(level: string | null): string {
   const l = String(level || "");
   if (l === "High") return "risk High";
@@ -105,7 +121,7 @@ export function renderHome(opts: {
     page > 1
       ? `<h2>No more results</h2><a href="/${searchSuffix(q, 1)}">Back to the first page</a>`
       : `<h2>${q ? `No Texas matches for “${escapeHtml(q)}”` : "No Austin records to show"}</h2>
-       <p>We cover Texas only. Try part of the daycare name, a city or a five-digit ZIP code.</p>
+       <p>We cover Texas only. Try a daycare name, city, ZIP code or operation number.</p>
        <a href="${HHSC_SEARCH}">Search the official Texas directory ↗</a>`;
   const cards = opts.rows
     .map(({ facility, inspections, violations }) => {
@@ -126,6 +142,7 @@ export function renderHome(opts: {
           <div class="file-kicker">
             <span>${escapeHtml(loc)}</span>
             ${facility.operation_type ? `<span>${escapeHtml(facility.operation_type)}</span>` : ""}
+            <span>Operation #${escapeHtml(facility.operation_number)}</span>
             <strong class="${license === "Open" ? "operating" : "check-status"}">${escapeHtml(license)}</strong>
           </div>
           ${high}
@@ -161,7 +178,7 @@ export function renderHome(opts: {
       </section><script defer src="/directory-map.js"></script>` : ""}
 
       <form class="search" role="search" method="get" action="/">
-        <label for="q">Daycare name, city or ZIP code</label>
+        <label for="q">Daycare name, city, ZIP code or operation number</label>
         <div class="search-pill">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
           <input id="q" name="q" type="search" enterkeyhint="search" value="${escapeHtml(q)}" />
@@ -217,6 +234,7 @@ export function renderFacilityPage(opts: {
   const tileCls = removed ? "g-closed" : grade.cls;
   const zip = zipOf(facility);
   const hhsc = hhscRecordUrl(facility.operation_id);
+  const shortNumber = /^(\d+)-\s*\d+$/.exec(facility.operation_number)?.[1];
   const google = googleProfile(facility);
   const last = lastInspection(inspections);
   const flag = (value: string | null) => {
@@ -253,6 +271,7 @@ export function renderFacilityPage(opts: {
           .sort((a, b) => (activityTime(b) || 0) - (activityTime(a) || 0))
           .map((d) => {
             const missingDates = isUncorrected(d);
+            const dateNote = dateOrderNote(d, dates.get(d.activity_id ?? ""));
             const level = String(d.standard_risk_level || "")
               .trim()
               .toLowerCase()
@@ -273,6 +292,7 @@ export function renderFacilityPage(opts: {
                 <span>Correction date ${dateText(d.corrected_date)}</span>
                 <span>Verification date ${dateText(d.date_correction_verified)}</span>
               </p>
+              ${dateNote ? `<p class="date-note">${dateNote} <a href="${escapeHtml(hhsc)}" target="_blank" rel="noopener">Check the HHSC file</a>.</p>` : ""}
             </article>`;
           }),
         violations.length === 4 ? "finding" : "findings",
@@ -358,6 +378,7 @@ export function renderFacilityPage(opts: {
         <p class="record-meta">
           <strong>${escapeHtml(licenseStatus(facility))}</strong>
           <span>${escapeHtml(facility.operation_type || "Texas operation")} #${escapeHtml(facility.operation_number)}</span>
+          ${shortNumber ? `<span>HHSC may show this as operation #${shortNumber}.</span>` : ""}
         </p>
         <div class="record-meta">
           <a class="official-bar" href="${escapeHtml(hhsc)}" target="_blank" rel="noopener">Open the official HHSC file</a>

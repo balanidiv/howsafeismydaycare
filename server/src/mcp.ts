@@ -7,7 +7,7 @@ import { getPool } from "./db.js";
 import {
   facilityRecord,
   licenseStatus,
-  getFacilityByNumber,
+  resolveFacilityNumber,
   listInspections,
   listRecentViolations,
   listViolations,
@@ -41,7 +41,7 @@ export async function handleSearchFacilities(
 }
 
 export async function handleGetFacilityRecord(db: pg.Pool, operation_number: string) {
-  const facility = await getFacilityByNumber(db, operation_number);
+  const facility = await resolveFacilityNumber(db, operation_number);
   if (!facility) return { error: "not_found", operation_number };
   const [inspections, violations] = await Promise.all([
     listInspections(db, facility.operation_id),

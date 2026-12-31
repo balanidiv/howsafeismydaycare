@@ -30,7 +30,7 @@ import {
 import { applicationStyles } from "./paths.js";
 import {
   getFacilityById,
-  getFacilityByNumber,
+  resolveFacilityNumber,
   listFacilityNumbers,
   listInspections,
   listInspectionsForOps,
@@ -205,12 +205,21 @@ export function createApp(
   app.get(
     "/tx/:operation_number",
     asyncHandler(async (req, res) => {
-      const facility = await getFacilityByNumber(db(), req.params.operation_number);
+      const facility = await resolveFacilityNumber(db(), req.params.operation_number);
       if (!facility) {
         res
           .status(404)
           .type("html")
           .send(renderSimple("Not found", "That operation number is not in the Texas snapshot."));
+        return;
+      }
+      if (facility.operation_number !== req.params.operation_number) {
+        const { q, page } = searchContext(req.query);
+        const params = new URLSearchParams();
+        if (q) params.set("q", q);
+        if (page > 1) params.set("page", String(page));
+        const suffix = params.size ? "?" + params : "";
+        res.redirect(302, `/tx/${encodeURIComponent(facility.operation_number)}${suffix}`);
         return;
       }
       const [inspections, violations] = await Promise.all([

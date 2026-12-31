@@ -63,6 +63,19 @@ export function licenseStatus(row: FacilityRow): string {
 
 const DAYCARE_SQL = DAYCARE_TYPES.map((_, i) => `$${i + 1}`).join(",");
 
+// HHSC shows the leading operation number on some records whose published
+// data includes a second number, e.g. "5909- 667". Only accept whole numbers.
+function operationAlias(input: string, params: unknown[]): string | null {
+  if (/^\d+$/.test(input)) {
+    params.push(input + "-%");
+    return `operation_number LIKE $${params.length}`;
+  }
+  const pair = /^(\d+)\s*[-‐‑–—]\s*(\d+)$/.exec(input);
+  if (!pair) return null;
+  params.push(pair[1] + "-" + pair[2]);
+  return `replace(operation_number, ' ', '') = $${params.length}`;
+}
+
 export async function searchFacilities(
   db: pg.Pool | pg.PoolClient,
   opts: { query?: string; city?: string; zip?: string; limit?: number; offset?: number }
@@ -82,26 +95,29 @@ export async function searchFacilities(
     params.push(city.toUpperCase());
     clauses.push(`upper(city) = $${params.length}`);
   }
+  let priority = "";
   if (q) {
+    params.push(q);
+    const exact = `operation_number = $${params.length}`;
+    const choices = [exact, `operation_id = $${params.length}`];
+    const alias = operationAlias(q, params);
+    if (alias) {
+      choices.push(alias);
+      // An HHSC number can also be a ZIP code or a different site's internal ID.
+      priority = `(${exact}) DESC, (${alias}) DESC, `;
+    }
     if (/^\d{5}$/.test(q) && !zip) {
       params.push(q + "%");
-      const zipIndex = params.length;
-      params.push(q);
-      clauses.push(`(zipcode LIKE $${zipIndex} OR operation_number = $${params.length} OR operation_id = $${params.length})`);
+      choices.push(`zipcode LIKE $${params.length}`);
     } else {
       params.push("%" + q.toUpperCase() + "%");
-      const likeIdx = params.length;
-      params.push(q);
-      const exactIdx = params.length;
-      clauses.push(
-        `(upper(operation_name) LIKE $${likeIdx} OR upper(city) LIKE $${likeIdx} OR operation_number = $${exactIdx} OR operation_id = $${exactIdx})`
-      );
+      choices.push(`upper(operation_name) LIKE $${params.length}`, `upper(city) LIKE $${params.length}`);
     }
+    clauses.push(`(${choices.join(" OR ")})`);
   } else if (!city && !zip) {
     params.push("AUSTIN");
     clauses.push(`upper(city) = $${params.length}`);
   }
-  const priority = /^\d+$/.test(q) ? `(operation_number = $${params.length}) DESC, ` : "";
   params.push(limit, opts.offset ?? 0);
   const sql = `SELECT * FROM facilities WHERE ${clauses.join(" AND ")}
     ORDER BY ${priority}operation_name ASC, operation_id ASC
@@ -119,6 +135,25 @@ export async function getFacilityByNumber(
     [operationNumber]
   );
   return (res.rows[0] as FacilityRow) || null;
+}
+
+// Only resolve a short number for reads when a single current record matches.
+// Watchlists and email delivery always use the exact published number.
+export async function resolveFacilityNumber(
+  db: pg.Pool | pg.PoolClient,
+  operationNumber: string,
+): Promise<FacilityRow | null> {
+  const number = operationNumber.trim();
+  const exact = await getFacilityByNumber(db, number);
+  if (exact) return exact;
+  const params: string[] = [];
+  const alias = operationAlias(number, params);
+  if (!alias) return null;
+  const result = await db.query<FacilityRow>(
+    `SELECT * FROM facilities WHERE state='TX' AND NOT removed_from_source AND ${alias} LIMIT 2`,
+    params,
+  );
+  return result.rows.length === 1 ? result.rows[0] : null;
 }
 
 export async function getFacilityById(

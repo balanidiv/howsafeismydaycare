@@ -208,6 +208,19 @@ test("graded pages distinguish correction dates from verification",()=>{
   assert.match(html,/Verification date not listed/);
 });
 
+test("a date warning distinguishes a reversed record from a same-day correction", () => {
+  const render = (corrected: string | null, verified: string | null) => renderFacilityPage({
+    facility: facility(),
+    inspections: [{ ...inspection, activity_date: "2026-04-01T15:30:00.000" }],
+    violations: [{ ...severe, corrected_date: corrected, date_correction_verified: verified }],
+  });
+  assert.match(render("2026-04-08", "2026-04-06"), /verification before the correction date/);
+  assert.match(render("2026-03-31", null), /before the activity date/);
+  assert.doesNotMatch(render("2026-04-01T00:00:00.000", "2026-04-01"), /class="date-note"/);
+  assert.doesNotMatch(render(null, "2026-04-13"), /class="date-note"/);
+  assert.doesNotMatch(render("2026-04-02", "2026-04-20"), /class="date-note"/);
+});
+
 test("unscored daycares show a placeholder in search and explain unavailable sources", () => {
   const row = { facility: facility(), inspections: [], violations: [] };
   const search = renderHome({ env: {}, q: "Example", rows: [row] });

@@ -189,14 +189,14 @@ export function dashboard(opts: {
   const empty =
     page > 1
       ? `<p>No more results. <a href="${pager(1)}">Back to the first page</a></p>`
-      : "<p>No matches. Try a different name, Texas city or ZIP code.</p>";
+      : "<p>No matches. Try a different name, Texas city, ZIP code or operation number.</p>";
   const needsRoom =
     full &&
     results.slice(0, 10).some((r) => !saved.some((item) => item.operation_number === r.operation_number));
   const search = `<section class="alert-panel" id="find">
     <h2>${saved.length ? "Find another daycare" : "Find your first daycare"}</h2>
     <form class="alert-search" action="/alerts#find" role="search">
-      <label>Daycare name, Texas city or ZIP code<input name="q" type="search" value="${esc(q)}" maxlength="150" required></label>
+      <label>Daycare name, Texas city, ZIP code or operation number<input name="q" type="search" value="${esc(q)}" maxlength="150" required></label>
       <button>Search</button>
     </form>
     ${q && needsRoom ? `<p>All spots are in use. <a href="#following">Remove a daycare</a>${canUpgrade ? ' or <a href="#plan">upgrade to Plus</a>' : ""} to follow another.</p>` : ""}

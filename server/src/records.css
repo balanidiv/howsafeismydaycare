@@ -110,6 +110,7 @@
 .record-finding .risk.High { padding: 0; background: none; color: var(--grade-f); }
 .record-finding .record-meta { font-size: .9rem; gap: 3px 16px; }
 .record-finding .missing-correction { color: var(--grade-f); }
+.record-finding .date-note { font-size: .94rem; font-weight: 500; }
 .activity-row {
   display: grid;
   grid-template-columns: 1fr auto;
