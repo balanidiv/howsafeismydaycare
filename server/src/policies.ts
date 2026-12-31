@@ -46,6 +46,10 @@ export const policyPaths = Object.keys(pages);
 
 export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
   const { title, intro, sections } = pages[path as keyof typeof pages];
+  const maps = env.GOOGLE_PLACES_API_KEY && env.GOOGLE_PLACES_BY_OPERATION;
+  const mapsNote = path === "/privacy"
+    ? 'For participating locations, our server requests a rating and review count from Google using the public place ID. We do not send your email address with the request. Google processes visits to its own links under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.'
+    : 'Use of Google Maps content is subject to the <a href="https://policies.google.com/terms">Google Terms of Service</a>, the <a href="https://www.google.com/help/terms_maps/">Google Maps Additional Terms</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. The Google Maps rating is separate from the HowSafe grade.';
   return layout({
     env,
     canonicalPath: path,
@@ -57,6 +61,7 @@ export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
       ${path === "/support" && accountsConfigured(env) ? '<a class="clerk-login" href="/alerts">My alerts</a>' : ""}
       ${path === "/support" && hostedBilling(env) ? `<p>Can’t sign in? <a href="${env.STRIPE_PORTAL_URL}">Manage or cancel Plus with Stripe</a> using your billing email.</p>` : ""}
       ${sections.map(([heading, copy]) => `<section><h2>${heading}</h2><p>${copy}</p></section>`).join("")}
+      ${maps && path !== "/support" ? `<section><h2>Google Maps</h2><p>${mapsNote}</p></section>` : ""}
     </main>`,
   });
 }

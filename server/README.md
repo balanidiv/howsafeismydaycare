@@ -129,6 +129,18 @@ Run `node dist/community.js approved.json` from server after migrations. Only im
 
 Use string operationId and operationNumber, locationChecked and reuseApproved set to true, and an items array. Each item needs a unique sourceId, a pseudonymous contributorKey, published (UTC ISO date-time), url (HTTPS permalink) and either kind “review” with integer stars 1–5, or kind “reddit” with sentiment “positive”, “mixed” or “negative”. See src/community.ts. Count one direct experience per contributor per channel. Use mixed for balanced feedback, exclude ambiguous matches and document human review separately.
 
+### Daycare pages
+
+Run `npm run preview -- 4173` with an available port. Open `/tx/900001?q=Austin` for the fictional Ink record, `/tx/900003` for a high-risk finding, `/tx/900004` for a record with no score and `/tx/900006` for a temporary closure. The keyboard controls for the timeline are Left, Right, Home and End. A server-rendered list and both supporting sections work with JavaScript disabled. Regenerate the offline demo with `npm run preview:export`.
+
+The record uses a Latin subset of [Allo Variable 1.2.5](https://github.com/joshpuckett/allo) by Josh Puckett. The axes for weight, roundness and optical sizing are preserved. Serve `src/fonts/OFL.txt` with the font and retain the license in offline exports.
+
+### Optional Google Maps stars
+
+By default the record links to Google Maps without requesting a rating. The web process accepts a restricted server-side `GOOGLE_PLACES_API_KEY` and `GOOGLE_PLACES_BY_OPERATION`, a JSON object mapping reviewed Texas operation numbers to bare Google Place IDs. Both settings are necessary. Keep them unset for a local demo. The rating example lives in the fictional preview router.
+
+A normal page view for an approved location can make a billable [Place Details request](https://developers.google.com/maps/documentation/places/web-service/place-details). Set provider quotas and review [Google Maps attribution and usage requirements](https://developers.google.com/maps/documentation/places/web-service/policies) before activation. The web app compares the ID, name and address including ZIP, withholds results that need third-party attribution and falls back to a Maps link on timeouts or missing data. It never stores Google ratings, adds them to the rubric or includes them in structured data. Tests use a stubbed response.
+
 ### Homepage map
 
 The map bundles [U.S. Census boundaries via us-atlas](https://github.com/topojson/us-atlas) with D3. Run `node map/shapes.mjs` after changing the boundary package. No external map service, API key, geolocation or visitor address is required. The fictional preview uses only sample pins.

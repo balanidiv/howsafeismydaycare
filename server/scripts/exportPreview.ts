@@ -3,6 +3,7 @@ import { build } from "esbuild";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { applicationStyles } from "../src/paths.js";
+import { inlineDaycareStyles } from "../src/daycareAssets.js";
 
 const out = resolve("../HowSafe-local");
 await mkdir(out, { recursive: true });
@@ -28,8 +29,9 @@ for (const [file, start] of [["HowSafe-Texas-beta", "/"], ["HowSafe-alerts", "/a
   const html = `<!doctype html>
 <html lang="en"><head>
 <meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>HowSafe Texas preview</title><style>${applicationStyles()}</style></head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>HowSafe Texas preview</title><style id="site-styles">${applicationStyles()}</style>
+<style id="daycare-styles" media="not all">${inlineDaycareStyles()}</style></head>
 <body data-start="${start}"><noscript>Enable JavaScript to explore this local demo.</noscript>
 <script>${js}</script></body></html>`;
   await writeFile(resolve(out, file + ".html"), html);

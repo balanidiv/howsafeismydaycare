@@ -1,0 +1,56 @@
+const iconPaths = {
+  bell: '<path d="M4 17h16c-1.8-2.6-2.1-4.1-2.1-7a5.9 5.9 0 1 0-11.8 0c0 2.9-.3 4.4-2.1 7Z"/><path d="M10 20a2.5 2.5 0 0 0 4 0M12 2v2"/>',
+  back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+  forward: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
+  out: '<path d="M6 18 18 6M7 6h11v11"/>',
+  list: '<path d="M8 5h13M8 12h13M8 19h13M3 5h.4M3 12h.4M3 19h.4"/>',
+  graph:
+    '<path d="M4 12h16"/><circle cx="4" cy="12" r="2.5" fill="currentColor"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><circle cx="20" cy="12" r="2.5" fill="currentColor"/>',
+  info: '<circle cx="12" cy="12" r="9.4"/><path d="M12 11v5M12 7.5v.2"/>',
+  check: '<path stroke-width="2.9" d="m5.4 12 4.4 4.6L18.8 7"/>',
+  cross: '<path d="m6 6 12 12M18 6 6 18"/>',
+  down: '<path d="m5.5 9 6.5 6.5L18.5 9"/>',
+};
+export const icon = (name: keyof typeof iconPaths) =>
+  `<svg class="ic ${name}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${iconPaths[name]}</svg>`;
+const house = `<svg class="house" viewBox="0 0 48 46" aria-hidden="true">
+ <path d="M3 22Q1 24 1 20t3-5L19.4 2.6q4.7-3.85 9.1 0L34 7V4.7C34 2.9 35 2 37 2h2.3Q42 2 42 5v8.7l2.7 2.2Q48 18.8 46 21.5q-1.5 2-4.3 1L42 36q0 8-8.3 8H14.2Q6 44 6 36V22.3Z" fill="currentColor"/>
+ <g fill="white"><rect x="15.7" y="18" width="4.1" height="6.4" rx="2"/><rect x="28.2" y="18" width="4.1" height="6.4" rx="2"/></g>
+ <path d="M16.6 29q7.4 9 14.8 0" stroke="#fff" stroke-width="3.65" fill="none" stroke-linecap="round"/>
+</svg>`;
+export const wordmark = `<span class="brand">${house}HowSafe</span>`;
+// Construct the seal as a continuous scallop, with the type baseline on a separate arc.
+function rosette() {
+  const at = (theta: number, r: number) =>
+    [90 + r * Math.cos(theta), 90 + r * Math.sin(theta)].map((n) => n.toFixed(2)).join(",");
+  const step = (2 * Math.PI) / 16;
+  let d = "M" + at(0, 81);
+  for (let i = 0; i < 16; i++) {
+    let a = step * i;
+    d += " C" + at(a + step * 0.25, 81) + " " + at(a + step * 0.22, 88) + " " + at(a + step * 0.5, 88);
+    d += " S" + at(a + step * 0.75, 81) + " " + at(a + step, 81);
+  }
+  return d + "Z";
+}
+const outline = rosette();
+export function stamp(g: { letter: string; score: number | null }) {
+  const id = "grade-arc";
+  const valid = g.score !== null;
+  const spark = "M0-6 Q.5-.8 5 0Q.5.7 0 6Q-.6.6-5 0Q-.6-.6 0-6Z";
+  return `<svg class="stamp ${valid ? (g.letter === "F" ? "low" : "") : "empty"}" viewBox="0 0 180 180" aria-hidden="true">
+   <defs><path id="${id}" d="M25 94 a65 65 0 0 1 130 0"/></defs>
+   <path fill="var(--badge)" d="${outline}"/>
+   <g fill="currentColor" text-anchor="middle">
+    <text class="arc" dy="6"><textPath href="#${id}" startOffset="50%">HOWSAFE GRADE</textPath></text>
+    <path d="${spark}" transform="translate(30 94) scale(1.15)"/><path d="${spark}" transform="translate(150 94) scale(1.15)"/>
+    <text class="grade" x="90" y="123">${valid && /^[ABCDF]$/.test(g.letter) ? g.letter : "–"}</text>
+    <text class="points" x="90" y="148">${valid ? g.score + " / 100" : "No score"}</text>
+   </g>
+ </svg>`;
+}
+const starPath =
+  "M10 1.2c.48 0 .84.28 1.09.89l1.92 4.66 5.07.4q1.9.22.43 1.49l-3.93 3.33 1.24 5.07q.44 1.79-1.12.91L10 15.2l-4.7 2.75q-1.56.88-1.12-.91l1.24-5.07L1.49 8.64Q.02 7.37 1.92 7.15l5.07-.4 1.92-4.66c.25-.61.61-.89 1.09-.89Z";
+export function stars(value: number) {
+  const symbol = `<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="${starPath}"/></svg>`;
+  return `<span aria-hidden="true" class="stars">${Array.from({ length: 5 }, (_, i) => `<span>${symbol}<i style="width:${Math.round(100 * Math.max(0, Math.min(1, value - i)))}%">${symbol}</i></span>`).join("")}</span>`;
+}

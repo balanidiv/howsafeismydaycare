@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Texas HHSC snapshot, facility pages, MCP, and optional email alerts.",
   "scripts": {
-    "build": "tsc && cp src/*.css src/map-index.json src/alerts-client.js dist/ && npm run build:map",
+    "build": "tsc && cp src/*.css src/map-index.json src/alerts-client.js src/daycare-client.js dist/ && mkdir -p dist/fonts && cp src/fonts/* dist/fonts/ && npm run build:map",
     "preview": "tsx scripts/preview.ts",
     "preview:export": "tsx scripts/exportPreview.ts",
     "start": "node dist/web.js",

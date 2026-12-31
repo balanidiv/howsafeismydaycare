@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import { fresh, previewRouter } from "./previewRouter.js";
+import { registerDaycareAssets } from "../src/daycareAssets.js";
 import { applicationStyles } from "../src/paths.js";
 const port = Number(process.argv[2] || 4173);
 const base = "http://127.0.0.1:" + port;
@@ -26,6 +27,7 @@ app.use((req, res, next) => {
   });
   next();
 });
+registerDaycareAssets(app);
 app.get("/directory-map.js", (_req, res) => res.sendFile(resolve("dist/directory-map.js")));
 app.get("/map.json", (_req, res) => res.json(previewPins(fresh().rows)));
 app.get("/styles.css", (_req, res) => {

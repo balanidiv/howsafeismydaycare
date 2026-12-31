@@ -27,6 +27,8 @@ import {
   renderHome,
   renderSimple,
 } from "./pages.js";
+import { registerDaycareAssets } from "./daycareAssets.js";
+import { googleRatings } from "./googleRatings.js";
 import { applicationStyles } from "./paths.js";
 import {
   getFacilityById,
@@ -53,13 +55,14 @@ function searchContext(query: express.Request["query"]) {
 
 export function createApp(
   env: NodeJS.ProcessEnv = process.env,
-  deps: AlertDeps & { db?: pg.Pool } = {}
+  deps: AlertDeps & { db?: pg.Pool; placesFetch?: typeof fetch } = {}
 ) {
   assertAlertSecrets(env);
   const app = express();
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
   const db = () => deps.db || getPool(env);
+  const ratingFor = googleRatings(env, deps.placesFetch);
   app.use(canonicalRedirect(env));
   registerHooks(app, { env, db, deps });
   app.use(express.json({ limit: "1mb" }));
@@ -94,6 +97,7 @@ export function createApp(
     res.status(ready ? 200 : 503).set("Cache-Control", "no-store").json({ ready, snapshot: snapshot ?? null });
   }));
 
+  registerDaycareAssets(app);
   const stylesheet = applicationStyles();
   app.get("/styles.css", (_req, res) => {
     res.type("text/css");
@@ -222,9 +226,11 @@ export function createApp(
         res.redirect(302, `/tx/${encodeURIComponent(facility.operation_number)}${suffix}`);
         return;
       }
-      const [inspections, violations] = await Promise.all([
+      const prefetch = /prefetch|prerender/i.test([req.get("purpose"), req.get("sec-purpose")].join(" "));
+      const [inspections, violations, googleListing] = await Promise.all([
         listInspections(db(), facility.operation_id),
         listViolations(db(), facility.operation_id),
+        req.method === "GET" && !prefetch ? ratingFor(facility, clientIp(req)) : undefined,
       ]);
       res
         .set("Cache-Control", "private, no-store")
@@ -232,6 +238,7 @@ export function createApp(
         .send(
           renderFacilityPage({
             ...searchContext(req.query),
+            googleListing,
             facility,
             inspections,
             violations,

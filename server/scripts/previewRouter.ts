@@ -120,16 +120,15 @@ export function previewRouter(
     if (req.path === "/about") return send(renderAbout(env));
     if (req.path.startsWith("/tx/")) {
       const entry = find(req.path.slice(4));
-      if (entry)
-        return send(
-          renderFacilityPage({ env, q, page, ...entry }).replace(
-            /<a class="google-profile"[^>]+>[^<]+<\/a>/,
-            `<a class="google-profile" href="/demo/profile/${entry.facility.operation_number}">Google profile demo</a>`,
-          ).replace(
-            /<a class="official-bar"[^>]+>[^<]+<\/a>/,
-            "<span>Fictional record</span>",
-          ),
-        );
+      if (entry) {
+        const f = entry.facility;
+        const googleListing = f.operation_number === "900001" ? {
+          id: "example_900001", name: f.operation_name!, address: f.location_address!,
+          rating: 4.7, userRatingCount: 38,
+        } : undefined;
+        // This route carries its own sample marker and link to the demo controls.
+        return { status: 200, html: renderFacilityPage({ env, q, page, ...entry, sample: true, googleListing }) };
+      }
     }
     if (req.path.startsWith("/demo/profile/")) {
       const item = find(req.path.slice("/demo/profile/".length));
@@ -137,6 +136,7 @@ export function previewRouter(
         const r = item.facility;
         return pageView("Google profile demo",
           `<h2>${esc(r.operation_name)}</h2><p>${esc(r.location_address)}</p>
+          ${r.operation_number === "900001" ? "<p>4.7 out of 5 from 38 fictional reviews.</p>" : ""}
           <p>This daycare is fictional. On a real record, this link opens Google Maps with the name and address.</p>
           <a href="/tx/${esc(r.operation_number)}">Back to daycare</a>`);
       }

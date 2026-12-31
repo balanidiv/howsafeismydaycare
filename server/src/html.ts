@@ -1,3 +1,4 @@
+import { icon } from "./daycareIcons.js";
 import {
   HHSC_SEARCH,
   accountsConfigured,
@@ -21,6 +22,7 @@ export function layout(opts: {
   body: string;
   env?: NodeJS.ProcessEnv;
   alertsPage?: boolean;
+  daycarePage?: boolean;
   canonicalPath?: string;
 }): string {
   const desc =
@@ -47,13 +49,18 @@ export function layout(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(opts.title)}</title>
   <meta name="description" content="${escapeHtml(desc)}" />
-  <link rel="stylesheet" href="/styles.css" />
+  ${opts.daycarePage
+    ? `<link rel="preload" href="/fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/daycare.css" />
+  <script type="module" src="/daycare-client.js"></script>`
+    : '<link rel="stylesheet" href="/styles.css" />'}
   ${canonical}
   ${jsonLd}
   ${accountScripts}
 </head>
 <body>
   <a href="#content" class="skip">Skip to content</a>
+  ${opts.daycarePage ? opts.body : `
   <header class="chrome">
     <div class="wrap chrome-inner">
       <a class="logo" href="/" aria-label="HowSafe home">
@@ -76,7 +83,7 @@ export function layout(opts: {
         <a href="/terms">Terms</a>
       </nav>
     </div>
-  </footer>
+  </footer>`}
 </body>
 </html>`;
 }
@@ -126,6 +133,5 @@ export function subscribeForm(
   }
   if (!accountsConfigured(env)) return alertsComingSoon();
   const channel = smsConfigured(env ?? process.env) ? "email or text" : "email";
-  return `<a class="clerk-login" href="/alerts?q=${encodeURIComponent(operationNumber)}">Get ${channel} alerts for new violations</a>
-    <small>One daycare free</small>`;
+  return `<a class="clerk-login action" href="/alerts?q=${encodeURIComponent(operationNumber)}">${icon("bell")}Get violation alerts<span class="sr"> by ${channel}. One daycare free.</span></a>`;
 }

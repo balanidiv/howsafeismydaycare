@@ -1,7 +1,9 @@
-import googleProfile from "../../google-profile.js";
+import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js";
+import { icon, stamp, wordmark } from "./daycareIcons.js";
+import { daycareDetails, displayCity, googleReviews, recordAddress, type GoogleListing } from "./daycareProfile.js";
 import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
-import { HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
+import { accountsConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
 import { escapeHtml, layout, subscribeForm } from "./html.js";
 import {
@@ -43,22 +45,6 @@ function displayAddress(address: string | null | undefined, zip: string): string
   return addr ? `${addr}${/\bTX$/i.test(addr) ? " " : ", "}${zip}` : zip;
 }
 
-// HHSC dates describe calendar days. A correction at midnight on the day
-// of an afternoon inspection is not a discrepancy.
-function dateOrderNote(row: ViolationRow, activity: string | null | undefined) {
-  function day(value: string | null | undefined) {
-    return value ? Date.parse(value.slice(0, 10)) : NaN;
-  }
-  const checked = day(activity);
-  const corrected = day(row.corrected_date);
-  const verified = day(row.date_correction_verified);
-  if (corrected < checked || verified < checked) {
-    return "The state lists a correction or verification before the activity date.";
-  }
-  if (verified < corrected) return "The state lists verification before the correction date.";
-  return "";
-}
-
 function riskClass(level: string | null): string {
   const l = String(level || "");
   if (l === "High") return "risk High";
@@ -68,7 +54,7 @@ function riskClass(level: string | null): string {
 
 function gradeSummary(driver: string, last: InspectionRow | null) {
   const date = last
-    ? `<span class="inspection-date">Last inspection ${escapeHtml(fmtDate(last.activity_date))}</span>`
+    ? `<span class="inspection-date">Last inspection ${stateDate(last.activity_date)}</span>`
     : "";
   return `<p class="grade-driver${last ? "" : " limited-record"}">${escapeHtml(driver)}${date}</p>`;
 }
@@ -208,6 +194,8 @@ export function renderHome(opts: {
 }
 
 export function renderFacilityPage(opts: {
+  sample?: boolean;
+  googleListing?: GoogleListing;
   q?: string;
   page?: number;
   facility: FacilityRow;
@@ -233,8 +221,8 @@ export function renderFacilityPage(opts: {
   const tileCls = removed ? "g-closed" : grade.cls;
   const zip = zipOf(facility);
   const hhsc = hhscRecordUrl(facility.operation_id);
-  const shortNumber = /^(\d+)-\s*\d+$/.exec(facility.operation_number)?.[1];
-  const google = googleProfile(facility);
+  const sample = opts.sample === true;
+  const officialUrl = sample ? 'href="#state-record"' : `href="${escapeHtml(hhsc)}" target="_blank" rel="noopener"`;
   const last = lastInspection(inspections);
   const flag = (value: string | null) => {
     if (/^y(es)?$/i.test(value || "")) return "Yes";
@@ -242,8 +230,7 @@ export function renderFacilityPage(opts: {
     return escapeHtml(value || "Not listed");
   };
   const missingFinding = grade.missingFinding;
-  const dateText = (value: string | null | undefined) =>
-    value && Number.isFinite(Date.parse(value)) ? escapeHtml(fmtDate(value)) : "not listed";
+  const dateText = stateDate;
   const activityResult = (a: InspectionRow) => {
     const result = flag(a.violation_found);
     if (linked.has(a.activity_id) && result !== "Yes") {
@@ -291,7 +278,7 @@ export function renderFacilityPage(opts: {
                 <span>Correction date ${dateText(d.corrected_date)}</span>
                 <span>Verification date ${dateText(d.date_correction_verified)}</span>
               </p>
-              ${dateNote ? `<p class="date-note">${dateNote} <a href="${escapeHtml(hhsc)}" target="_blank" rel="noopener">Check the HHSC file</a>.</p>` : ""}
+              ${dateNote ? `<p class="date-note">${dateNote} <a ${officialUrl}>Check the HHSC file</a>.</p>` : ""}
             </article>`;
           }),
         violations.length === 4 ? "finding" : "findings",
@@ -324,7 +311,7 @@ export function renderFacilityPage(opts: {
   const gradeHeading = noScore ? "Provisional grade" : grade.label;
   const points = noScore
     ? "No score"
-    : `<span class="record-sr">${grade.letter}</span> ${grade.score} out of 100`;
+    : `${grade.letter} · ${grade.score} out of 100`;
   const missing = grade.parts.filter((part) => part.value === null).map(({ name }) =>
     name.charAt(0).toLowerCase() + name.slice(1),
   );
@@ -337,7 +324,7 @@ export function renderFacilityPage(opts: {
   const dateWarning = highWithoutDate
     ? `<p class="missing-correction">${highWithoutDate === 1
         ? "One severe finding has"
-        : highWithoutDate + " severe findings have"} no valid activity date. Check the findings below.</p>`
+        : highWithoutDate + " severe findings have"} no valid activity date. Check the full state record.</p>`
     : "";
   let ceiling = "";
   if (grade.reason && grade.raw !== null) {
@@ -366,37 +353,90 @@ export function renderFacilityPage(opts: {
       </tr>`;
     })
     .join("");
+  const name = facility.operation_name || "Facility";
+  const city = facility.city?.trim();
+  const originalAddress = displayAddress(facility.location_address || facility.address_line, zip);
+  const address = recordAddress(originalAddress, city);
+  const backLabel = city && opts.q?.trim().toLowerCase() === city.toLowerCase()
+    ? escapeHtml(displayCity(city)) + " daycares" : "Back to results";
+  const status = licenseStatus(facility);
+  const risks = [
+    /^y(es)?$/i.test(facility.corrective_action || "") && "Corrective action",
+    /^y(es)?$/i.test(facility.adverse_action || "") && "Adverse action",
+  ].filter(Boolean);
+  const riskNote = risks.length ? `<p class="critical">${risks.join(" and ")} listed. <a ${officialUrl}>Check the Texas record</a></p>` : "";
+  const checked = !removed && facility.last_seen ? " checked " + escapeHtml(fmtDate(facility.last_seen)) : "";
+  const undated = violations.filter(d => !hasValidDate(d)).length;
+  const unmatched = undated
+    ? `<p>${undated} ${undated === 1 ? "finding has" : "findings have"} no valid activity date. <a href="#state-record">Review findings</a></p>`
+    : "";
+  const summary = removed ? "Historical" : noScore ? "Why no score?" : grade.provisional ? "Provisional" : "Grade details";
+  const headerLink = accountsConfigured(opts.env) ? `<a class="my-alerts" href="/alerts">${icon("bell")}My alerts</a>`
+    : '<a class="my-alerts" href="/about">How we grade</a>';
   const body = `
-  <div class="wrap">
-    <main class="page provider-record">
-      <p class="crumb"><a href="/${searchSuffix(opts.q || "", opts.page || 1)}">Back to results</a></p>
-      ${removedBanner}
-      <header>
-        <h1>${escapeHtml(facility.operation_name || "Facility")}</h1>
-        <p>${escapeHtml(displayAddress(facility.location_address || facility.address_line, zip) || "Address not listed")}</p>
-        <p class="record-meta">
-          <strong>${escapeHtml(licenseStatus(facility))}</strong>
-          <span>${escapeHtml(facility.operation_type || "Texas operation")} #${escapeHtml(facility.operation_number)}</span>
-          ${shortNumber ? `<span>HHSC may show this as operation #${shortNumber}.</span>` : ""}
-        </p>
-        <div class="record-meta">
-          <a class="official-bar" href="${escapeHtml(hhsc)}" target="_blank" rel="noopener">Open the official HHSC file</a>
-          ${google ? `<a class="google-profile" href="${escapeHtml(google.href)}" target="_blank" rel="noopener noreferrer">${google.label}</a>` : ""}
-          ${!removed && facility.last_seen ? `<span>Record checked ${escapeHtml(fmtDate(facility.last_seen))}</span>` : ""}
+  <header class="main-head">
+    <nav class="wrap" aria-label="Main">
+      <a class="home" href="/" aria-label="HowSafe home">${wordmark}</a>
+      ${sample ? '<a class="sample" href="/demo">Sample record<span class="sr">. Demo controls, no charges or emails.</span></a>' : ""}
+      ${headerLink}
+    </nav>
+  </header>
+  <main id="content" class="wrap provider-record" tabindex="-1">
+    ${removedBanner}
+    <header class="intro${name.length > 30 ? " longer" : ""}">
+      <a class="back-link" href="/${searchSuffix(opts.q || "", opts.page || 1)}">${backLabel}</a>
+      <div class="title">
+        ${!removed && status !== "Open" ? `<p class="closed critical">${status === "Unknown" ? "Status unknown" : escapeHtml(status)}</p>` : ""}
+        <h1>${escapeHtml(name)}</h1>
+      </div>
+      <div class="contact">
+        <p>${escapeHtml(address || "Address not listed")}</p>
+        ${googleReviews(facility, sample, opts.googleListing)}
+      </div>
+      <a class="grade-link grade-tile ${tileCls}" href="#score">
+        <span class="sr">HowSafe grade ${noScore ? "unavailable" : grade.letter + ", " + grade.score + " out of 100"}.</span>
+        ${stamp(grade)}
+        <span class="provisional">${summary} ${icon("info")}</span>
+      </a>
+    </header>
+    ${riskNote || unmatched || grade.uncorrectedHigh ? `<div class="advisory">
+      ${riskNote}
+      ${grade.uncorrectedHigh ? '<p class="critical">A high-risk finding has no correction or verification date. <a href="#state-record">Review findings</a></p>' : ""}
+      ${unmatched}
+    </div>` : ""}
+    <div class="columns">
+      <section class="history" aria-labelledby="history-head">
+        ${inspectionHistory(inspections, violations, now, undated)}
+        <div class="sources">
+          <a class="link state-link" ${officialUrl}>View Texas records ${icon("out")}</a>
+          ${!sample ? '<a class="link archive-link" href="#state-record">Full history</a>' : ""}
         </div>
-      </header>
+      </section>
+      <div class="subscription">${alertsHtml}</div>
+      ${daycareDetails(facility, officialUrl, commaList(facility.licensed_to_serve_ages, "Not listed"), commaList(facility.days_of_operation, ""))}
+    </div>
+  </main>
+  <footer class="wrap footer">
+    <div>
+      <p>${sample ? "Texas HHSC record format · Sample data" : "Source: Texas HHSC" + checked}</p>
+      <a class="link" href="#score">How we grade</a>
+    </div>
+    <p>${sample ? "Fictional record and sample data. " : ""}HowSafe grades are independent of Texas HHSC and cannot predict safety.</p>
+    <nav aria-label="Sources and help">
+      ${sample ? '<a href="#state-record">All state records</a>' : ""}
+      ${!sample ? `<a href="${HHSC_SEARCH}">Check license status</a>` : ""}
+      <a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+    </nav>
+  </footer>
+  <div class="wrap supplements">
+    <section id="score" tabindex="-1" aria-label="HowSafe grade details">
       <section class="record-score">
-        <div class="record-result">
-          <span class="grade-tile ${tileCls}${noScore ? " no-evidence" : grade.provisional ? " provisional" : ""}" aria-hidden="true">${grade.letter}</span>
-          <div>
-            <h2>${escapeHtml(gradeHeading)} <span class="record-points">${points}</span></h2>
-            ${gradeSummary(driver, last)}
-          </div>
-        </div>
+        <h2>${escapeHtml(gradeHeading)} <span class="record-points">${points}</span></h2>
+        ${gradeSummary(driver, last)}
         ${dateWarning}
         ${ceiling}
         <p>${coverage}</p>
-        <p class="muted">Texas HHSC does not assign these grades.</p>
+        <p class="muted">${opts.googleListing ? "The Google Maps rating is separate from the HowSafe grade. " : ""}Texas HHSC does not assign these grades.</p>
         <details>
           <summary>See the score breakdown</summary>
           <table>
@@ -407,7 +447,12 @@ export function renderFacilityPage(opts: {
         </details>
         <a href="/about">How we grade daycares</a>
       </section>
-      <section class="alert-panel" aria-label="Violation alerts">${alertsHtml}</section>
+
+    </section>
+    <section id="state-record" tabindex="-1" aria-label="All state records">
+      ${sample ? '<p>Fictional record. All dates and findings are examples.</p>' : ""}
+      ${!sample ? `<a class="official-bar" ${officialUrl}>Open the official HHSC file ${icon("out")}</a>` : ""}
+      ${address !== originalAddress ? `<p class="muted">${escapeHtml(originalAddress)}</p>` : ""}
       <section class="record-section">
         <h2>Findings</h2>
         ${missingFinding ? '<p>An activity reports a violation, but its finding details are missing. Check the official file.</p>' : ""}
@@ -419,21 +464,17 @@ export function renderFacilityPage(opts: {
         <p class="muted">This history also includes reports and assessments. Only inspections with a known result count toward the inspection score.</p>
         ${inspectHtml}
       </section>
-      <section class="record-section">
-        <h2>License details</h2>
-        <div class="record-facts">
-          <p>Capacity ${escapeHtml(facility.total_capacity || "not listed")}</p>
-          <p>Ages ${escapeHtml(commaList(facility.licensed_to_serve_ages, "not listed"))}</p>
-          <p>Hours ${escapeHtml(facility.hours_of_operation || "not listed")} ${escapeHtml(commaList(facility.days_of_operation, ""))}</p>
-          <p>Adverse action? ${flag(facility.adverse_action)}</p>
-          <p>Corrective action? ${flag(facility.corrective_action)}</p>
-        </div>
-      </section>
-    </main>
-  </div>`;
+
+    </section>
+  </div>
+  <dialog aria-label="Daycare record">
+    <form method="dialog"><button type="submit" class="close" aria-label="Close">${icon("cross")}</button></form>
+    <div class="dialog-body"></div>
+  </dialog>`;
   return layout({
     title: `${facility.operation_name || "Facility"} · How Safe Is My Daycare?`,
-    jsonLd,
+    jsonLd: sample ? undefined : jsonLd,
+    daycarePage: true,
     body,
     canonicalPath: `/tx/${encodeURIComponent(facility.operation_number)}`,
     env: opts.env,

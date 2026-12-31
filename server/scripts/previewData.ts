@@ -47,7 +47,7 @@ export function inspect(row: Entry, days: number, risk?: string) {
     risk === "High"
       ? "Playground gate did not latch."
       : days
-        ? "Emergency drill log was incomplete."
+        ? "The emergency drill log was incomplete."
         : "The first aid kit was missing supplies.";
   row.violations.unshift({
     non_compliance_id: id,
@@ -105,6 +105,12 @@ function fixture([name, city, zip]: string[], i: number): Entry {
     inspections: [],
     violations: [],
   };
+  if (i === 0) {
+    // Exercise a corrected violation followed by a clean inspection. The regular
+    // Texas rubric computes the sample's grade, independently of the Maps rating.
+    for (const days of [659, 457, 297, 139, 15]) inspect(row, days, days === 139 ? "Medium" : undefined);
+    return row;
+  }
   if (i === 3) return row; // Unscored placeholder.
   for (const days of [510, 340, 155, 15]) {
     inspect(
