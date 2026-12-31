@@ -1,5 +1,5 @@
 import googleProfile from "../../google-profile.js";
-import type { GoogleListing } from "./daycareProfile.js";
+import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
 import type { FacilityRow } from "./queries.js";
 import { createRateLimiter } from "./rateLimit.js";
 
@@ -7,6 +7,7 @@ import { createRateLimiter } from "./rateLimit.js";
 // collection, or database writes. A missing rating must never block a record.
 export function googleRatings(env: NodeJS.ProcessEnv, request: typeof fetch = fetch) {
   const key = env.GOOGLE_PLACES_API_KEY?.trim();
+  const useForGrade = env.GOOGLE_PLACES_USE_FOR_GRADE === "true";
   const ids = new Map<string, string>();
   if (key && env.GOOGLE_PLACES_BY_OPERATION) {
     try {
@@ -21,9 +22,14 @@ export function googleRatings(env: NodeJS.ProcessEnv, request: typeof fetch = fe
     }
   }
   const limiter = createRateLimiter({ windowMs: 60_000, max: 20 });
-  return async (facility: FacilityRow, ip: string): Promise<GoogleListing | undefined> => {
+  function placeId(facility: FacilityRow) {
     const id = ids.get(facility.operation_number);
-    if (!key || !id || !googleProfile(facility) || !limiter.check(ip).ok) return;
+    if (!id || !facility.city?.trim() || !/^\d{5}/.test(String(facility.zipcode ?? "").trim())) return;
+    return googleProfile(facility) ? id : undefined;
+  }
+  const lookup = async (facility: FacilityRow, ip: string): Promise<GoogleListing | undefined> => {
+    const id = placeId(facility);
+    if (!key || !id || !limiter.check(ip).ok) return;
     try {
       const response = await request("https://places.googleapis.com/v1/places/" + id, {
         redirect: "error",
@@ -31,7 +37,7 @@ export function googleRatings(env: NodeJS.ProcessEnv, request: typeof fetch = fe
         cache: "no-store",
         headers: {
           "X-Goog-Api-Key": key,
-          "X-Goog-FieldMask": "id,displayName,formattedAddress,rating,userRatingCount,attributions",
+          "X-Goog-FieldMask": "id,displayName,formattedAddress,businessStatus,rating,userRatingCount,attributions",
         },
       });
       if (!response.ok) return;
@@ -39,18 +45,29 @@ export function googleRatings(env: NodeJS.ProcessEnv, request: typeof fetch = fe
       // This small display only supports Google's own attribution.
       if (
         place?.id !== id ||
+        place.businessStatus === "CLOSED_PERMANENTLY" ||
+        place.businessStatus === "FUTURE_OPENING" ||
         (place.attributions != null && (!Array.isArray(place.attributions) || place.attributions.length))
       )
         return;
       const name = place.displayName?.text;
       const address = place.formattedAddress;
       if (typeof name !== "string" || typeof address !== "string") return;
-      const listing = { id, name, address, rating: place.rating, userRatingCount: place.userRatingCount };
-      const profile = googleProfile(facility, listing);
-      if (profile && new URL(profile.href).searchParams.get("query_place_id") === id) return listing;
+      // Never copy a score switch, reviews or other unrequested fields from Google.
+      return matchedAggregate(facility, {
+        id,
+        name,
+        address,
+        rating: place.rating,
+        userRatingCount: place.userRatingCount,
+        ...(useForGrade ? { useForGrade: true as const } : {}),
+      });
     } catch {
       // A timeout, API error, or malformed reply leaves the original Maps link.
       return;
     }
   };
+  // Directory searches should not request dozens of billable place details.
+  lookup.canScore = (facility: FacilityRow) => useForGrade && !!placeId(facility);
+  return lookup;
 }

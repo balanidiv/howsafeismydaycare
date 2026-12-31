@@ -5,7 +5,7 @@
   else root.daycareGoogleProfile = profile;
 })(globalThis, function daycareGoogleProfile(op, listing) {
   function clean(s) { return String(s || "").trim().replace(/\s+/g, " "); }
-  function words(s) { return clean(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+  function words(s) { return clean(s).normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim(); }
   const name = clean(op.operation_name);
   const city = clean(op.city);
   const zip = clean(op.zipcode).match(/^\d{5}/)?.[0] || "";
@@ -24,7 +24,7 @@
   // A first search hit may belong to a different campus. Require the same
   // name and street address including city and ZIP before pinning a Place ID.
   const id = clean(listing?.id).replace(/^places\//, "");
-  const direct = !!zip && /^[a-zA-Z0-9_-]+$/.test(id) &&
+  const direct = !!zip && !!words(name) && /^[a-zA-Z0-9_-]+$/.test(id) &&
     words(listing?.name) === words(name) &&
     words(listing?.address).replace(/ (usa|united states)$/, "") === words(addressLine);
   if (direct) url.searchParams.set("query_place_id", id);

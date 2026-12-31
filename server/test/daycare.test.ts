@@ -12,6 +12,7 @@ function demo() {
   // Exercise the Maps fallback independently of the scored-review fixture.
   const row = fresh().rows[0];
   row.facility.community = [];
+  delete row.googleListing;
   return row;
 }
 const googleListing = {
@@ -38,7 +39,7 @@ test("sample record uses the Texas rubric, the correct visit and an isolated Map
   assert.match(result.html, /Austin daycares/);
   assert.match(result.html, /90 \/ 100/);
   assert.match(result.html, /38 Google reviews/);
-  assert.match(result.html, /92\.8 out of 100 for the 15% review portion/);
+  assert.match(result.html, /92\.5 out of 100 for the 15% review portion/);
   assert.match(result.html, /5 inspections, 1 violation/);
   assert.match(result.html, /details open class="visit"[^>]*1 violation/);
   assert.match(result.html, /The emergency drill log was incomplete\./);
@@ -73,7 +74,7 @@ test("only the exact Google location can show verified star fractions and review
     assert.match(html, /www\.google\.com\/maps\/search/);
   }
   const row = fresh().rows[2];
-  row.facility.community = row.facility.community?.filter(e => e.kind === "reddit");
+  delete row.googleListing;
   const ordinary = renderFacilityPage({ ...row, env: {} });
   assert.doesNotMatch(ordinary, /class="stars"/, "Community reviews must never become a Google rating");
   assert.match(render(), /Find on Google Maps/);
@@ -159,6 +160,8 @@ test("rating lookups require explicit opt-in, an approved ID, a live facility an
   assert.deepEqual(await lookup(f, "local"), googleListing);
   for (const value of [
     { ...place, id: "other" },
+    { ...place, businessStatus: "CLOSED_PERMANENTLY" },
+    { ...place, businessStatus: "FUTURE_OPENING" },
     { ...place, displayName: { text: "Other center" } },
     { ...place, formattedAddress: "Elsewhere" },
     { ...place, attributions: [{ provider: "third party" }] },
@@ -201,7 +204,7 @@ test("the web route renders Maps only for a normal page view and serves the comp
       requests.push(String(input));
       assert.equal(new Headers(opts?.headers).get("X-Goog-Api-Key"), env.GOOGLE_PLACES_API_KEY);
       assert.equal(opts?.cache, "no-store");
-      return Response.json(place);
+      return Response.json({ ...place, useForGrade: true });
     },
   });
   const server = app.listen(0, "127.0.0.1");
@@ -222,13 +225,7 @@ test("the web route renders Maps only for a normal page view and serves the comp
     assert.deepEqual(requests, ["https://places.googleapis.com/v1/places/example_123"]);
     assert.match(html, /89 \/ 100/);
     assert.match(html, /overall Google Maps rating is shown for reference/);
-    // A vetted set supplies the stars and grade without a second paid lookup.
-    row.facility.community = fresh().rows[0].facility.community;
-    const scored = await (await fetch(url)).text();
-    assert.equal(calls, 1);
-    assert.match(scored, /38 recent reviews on/);
-    assert.match(scored, /90 \/ 100/);
-    assert.doesNotMatch(scored, /demo-parent-|sample-rating-|review-comparison|example\.test\/900001\/review/);
+    assert.doesNotMatch(html, /review-comparison|92\.5 out of 100/);
     for (const [path, pattern] of [
       ["/daycare.css", /\.stamp/],
       ["/daycare-client.js", /mountDaycare/],
@@ -253,4 +250,116 @@ test("the web route renders Maps only for a normal page view and serves the comp
     server.close();
     await once(server, "close");
   }
+});
+
+test("one server-side Place Details aggregate changes a mapped record without search, prefetch or client control", async () => {
+  const row = demo();
+  const db = {
+    async query(sql: string) {
+      return {
+        rows: sql.includes("FROM facilities")
+          ? [row.facility]
+          : sql.includes("FROM inspections")
+            ? row.inspections
+            : row.violations,
+      };
+    },
+  };
+  let mock: unknown = { ...place, reviews: [{ rating: 1, text: "must stay private" }] };
+  const requests: {
+    url: string;
+    key: string | null;
+    fields: string | null;
+    redirect?: string;
+    cache?: string;
+  }[] = [];
+  const app = createApp(
+    { ...env, GOOGLE_PLACES_USE_FOR_GRADE: "true" },
+    {
+      db: db as never,
+      placesFetch: async (input, options) => {
+        const headers = new Headers(options?.headers);
+        requests.push({
+          url: String(input),
+          key: headers.get("X-Goog-Api-Key"),
+          fields: headers.get("X-Goog-FieldMask"),
+          redirect: options?.redirect,
+          cache: options?.cache,
+        });
+        return Response.json(mock);
+      },
+    },
+  );
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const url = base + "/tx/900001?rating=1&userRatingCount=3&place_id=wrong";
+    const search = await (await fetch(base + "/?q=Austin")).text();
+    assert.match(search, /View grade and record/);
+    assert.doesNotMatch(search, /Provisional grade B|fake-server-key|example_123/);
+    await fetch(url, { method: "HEAD" });
+    await fetch(url, { headers: { purpose: "prefetch" } });
+    await fetch(url, { headers: { "sec-purpose": "prefetch;prerender" } });
+    await fetch(url, { headers: { "x-moz": "prefetch" } });
+    await fetch(url, { headers: { "user-agent": "Slackbot-LinkExpanding 1.0" } });
+    await fetch(url, { headers: { "user-agent": "ExampleCrawler" } });
+    await fetch(url, { headers: { "sec-fetch-dest": "image" } });
+    assert.equal(requests.length, 0);
+    const read = async () => (await fetch(url)).text();
+    const scored = await read();
+    assert.deepEqual(requests, [
+      {
+        url: "https://places.googleapis.com/v1/places/example_123",
+        key: "fake-server-key",
+        fields: "id,displayName,formattedAddress,businessStatus,rating,userRatingCount,attributions",
+        redirect: "error",
+        cache: "no-store",
+      },
+    ]);
+    assert.match(scored, /38 reviews on/);
+    assert.match(scored, /90 \/ 100/);
+    assert.match(scored, /92\.5 out of 100 for the 15%/);
+    assert.doesNotMatch(
+      scored,
+      /must stay private|fake-server-key|review-comparison|recent reviews|aggregateRating/,
+    );
+    mock = { ...place, rating: 1, userRatingCount: 3 };
+    assert.match(await read(), /75 \/ 100/);
+    mock = { ...place, rating: 5, userRatingCount: 2 };
+    assert.match(await read(), /89 \/ 100/);
+    mock = { ...place, formattedAddress: "200 Example Grove, Austin, TX 78704" };
+    const moved = await read();
+    assert.match(moved, /89 \/ 100/);
+    assert.doesNotMatch(moved, /class="stars"|query_place_id=/);
+    assert.equal(requests.length, 4);
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
+});
+
+test("an unverified location or an exhausted per-IP limit cannot incur another Places request", async () => {
+  const row = demo();
+  let calls = 0;
+  const lookup = googleRatings({ ...env, GOOGLE_PLACES_USE_FOR_GRADE: "true" }, async () => {
+    calls++;
+    return Response.json(place);
+  });
+  for (const change of [
+    { zipcode: null },
+    { city: "" },
+    { operation_name: null },
+    { location_address: null, address_line: null },
+    { removed_from_source: true },
+  ]) {
+    const f = { ...row.facility, ...change };
+    assert.equal(lookup.canScore(f), false);
+    assert.equal(await lookup(f, "local"), undefined);
+  }
+  assert.equal(lookup.canScore(row.facility), true);
+  for (let i = 0; i < 20; i++) assert.equal((await lookup(row.facility, "local"))?.useForGrade, true);
+  assert.equal(await lookup(row.facility, "local"), undefined);
+  assert.equal(calls, 20);
+  assert.equal((await lookup(row.facility, "other"))?.rating, 4.7);
 });

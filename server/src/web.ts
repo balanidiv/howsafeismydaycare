@@ -183,6 +183,7 @@ export function createApp(
           env,
           rows: rows.map((facility) => ({
             facility,
+            gradeOnOpen: ratingFor.canScore(facility),
             inspections: inspBy.get(facility.operation_id) || [],
             violations: violBy.get(facility.operation_id) || [],
           })),
@@ -226,15 +227,16 @@ export function createApp(
         res.redirect(302, `/tx/${encodeURIComponent(facility.operation_number)}${suffix}`);
         return;
       }
-      const prefetch = /prefetch|prerender/i.test([req.get("purpose"), req.get("sec-purpose")].join(" "));
+      // Do not spend Places quota on speculative navigations or link previews.
+      const purpose = [req.get("purpose"), req.get("sec-purpose"), req.get("x-moz")].join(" ");
+      const isPageView = req.method === "GET" &&
+        !/prefetch|prerender/i.test(purpose) &&
+        !/bot\b|crawler|spider|facebookexternalhit|preview|slackbot/i.test(req.get("user-agent") || "") &&
+        (!req.get("sec-fetch-dest") || req.get("sec-fetch-dest") === "document");
       const [inspections, violations, googleListing] = await Promise.all([
         listInspections(db(), facility.operation_id),
         listViolations(db(), facility.operation_id),
-        req.method === "GET" &&
-        !prefetch &&
-        !facility.community?.some((item) => item.kind === "google-reviews")
-          ? ratingFor(facility, clientIp(req))
-          : undefined,
+        isPageView ? ratingFor(facility, clientIp(req)) : undefined,
       ]);
       res
         .set("Cache-Control", "private, no-store")

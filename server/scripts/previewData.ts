@@ -1,3 +1,4 @@
+import type { GoogleListing } from "../src/googleReviewScore.js";
 import type {
   FacilityRow,
   InspectionRow,
@@ -26,26 +27,20 @@ const date = (daysAgo: number) =>
   new Date(Date.now() - daysAgo * 86400000).toISOString();
 export type Entry = {
   facility: FacilityRow;
+  googleListing?: GoogleListing;
   inspections: InspectionRow[];
   violations: ViolationRow[];
 };
 
-// The aggregate displayed in the sample and the grade are computed from
-// exactly the same fictional, dated ratings. No live requests or reviewer data.
-function sampleReviews(row: Entry, stars: number[]) {
+// A fictional Place Details summary, with no individual ratings or review text.
+export function sampleRating(row: Entry, rating: number, userRatingCount: number) {
   const f = row.facility;
-  row.facility.community!.push({
-    kind: "google-reviews",
-    profile: { id: "example_" + f.operation_number, name: f.operation_name!, address: f.location_address! },
-    scoreUseApproved: true,
-    ratings: stars.map((stars, i) => ({
-      stars,
-      sourceId: "sample-rating-" + i,
-      contributorKey: "demo-parent-" + i,
-      published: date(10 + i * 16),
-      url: `https://example.test/${f.operation_number}/review/${i}`,
-    })),
-  });
+  row.googleListing = {
+    id: "example_" + f.operation_number,
+    name: f.operation_name!,
+    address: f.location_address!,
+    rating, userRatingCount, useForGrade: true,
+  };
 }
 
 export function inspect(row: Entry, days: number, risk?: string) {
@@ -126,7 +121,7 @@ function fixture([name, city, zip]: string[], i: number): Entry {
   if (i === 0) {
     // Exercise a corrected violation followed by a clean inspection.
     for (const days of [659, 457, 297, 139, 15]) inspect(row, days, days === 139 ? "Medium" : undefined);
-    sampleReviews(row, [...Array(28).fill(5), ...Array(9).fill(4), 3]);
+    sampleRating(row, 4.7, 38);
     return row;
   }
   if (i === 3) return row; // Unscored placeholder.
@@ -138,7 +133,7 @@ function fixture([name, city, zip]: string[], i: number): Entry {
     );
   }
   if (i % 2 === 0) {
-    sampleReviews(row, [5, 5, 4]);
+    sampleRating(row, 4.7, 3);
     for (let j = 0; j < 3; j++) {
       const common = {
         published: date(45 + j),

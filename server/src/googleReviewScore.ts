@@ -1,64 +1,48 @@
 import googleProfile from "../../google-profile.js";
-import type { Evidence, GoogleReviewBatch } from "./community.js";
 
-type Facility = Record<string, unknown>;
+// Only a matched, request-scoped profile summary belongs here. This type is
+// deliberately separate from the stored community evidence and HHSC rows.
+export type GoogleListing = {
+  id: string;
+  name: string;
+  address: string;
+  rating: number;
+  userRatingCount: number;
+  useForGrade?: true;
+};
 export const minimumReviews = 3;
+type Facility = Record<string, unknown>;
 
-export function matchesLocation(facility: Facility, profile: GoogleReviewBatch["profile"]) {
+export function matchedAggregate(facility: Facility, listing?: GoogleListing) {
   if (
-    !profile?.id ||
-    !profile.name ||
-    !profile.address ||
+    !listing ||
+    typeof listing.id !== "string" ||
+    !/^[A-Za-z0-9_-]{1,255}$/.test(listing.id) ||
+    typeof listing.name !== "string" ||
+    !listing.name.trim() ||
+    typeof listing.address !== "string" ||
+    !listing.address.trim() ||
     !String(facility.city ?? "").trim() ||
-    !/^\d{5}/.test(String(facility.zipcode ?? "").trim())
+    !/^\d{5}/.test(String(facility.zipcode ?? "").trim()) ||
+    !Number.isFinite(listing.rating) ||
+    listing.rating < 1 ||
+    listing.rating > 5 ||
+    !Number.isSafeInteger(listing.userRatingCount) ||
+    listing.userRatingCount < 1
   )
-    return false;
-  const link = googleProfile(facility as Parameters<typeof googleProfile>[0], profile);
-  return !!link && new URL(link.href).searchParams.get("query_place_id") === profile.id;
+    return;
+  const link = googleProfile(facility as Parameters<typeof googleProfile>[0], listing);
+  if (link && new URL(link.href).searchParams.get("query_place_id") === listing.id) return listing;
 }
 
-// Only the licensed set is eligible. A Places lifetime average has no
-// review dates or contributor IDs and cannot stand in for these records.
-// Check identity again on every render in case the Texas record has moved.
-export function googleReviewScore(facility: Facility, items: Evidence[], start: number, now: number) {
-  const batches = items.filter((e) => e.kind === "google-reviews");
-  if (batches.length !== 1) return null;
-  const batch = batches[0];
-  if (
-    batch.scoreUseApproved !== true ||
-    !Array.isArray(batch.ratings) ||
-    !matchesLocation(facility, batch.profile)
-  )
-    return null;
-  const contributors = new Set<string>();
-  const reviews = new Set<string>();
-  const distribution = [0, 0, 0, 0, 0];
-  let sum = 0;
-  for (const rating of batch.ratings) {
-    const date = Date.parse(rating.published);
-    if (!Number.isFinite(date) || date < start || date > now) continue;
-    if (
-      !rating.contributorKey ||
-      !rating.sourceId ||
-      contributors.has(rating.contributorKey) ||
-      reviews.has(rating.sourceId) ||
-      !Number.isInteger(rating.stars) ||
-      rating.stars < 1 ||
-      rating.stars > 5
-    )
-      return null;
-    contributors.add(rating.contributorKey);
-    reviews.add(rating.sourceId);
-    distribution[rating.stars - 1]++;
-    sum += rating.stars;
-  }
-  const count = contributors.size;
-  if (!count) return null;
+export function googleReviewScore(facility: Facility, listing?: GoogleListing) {
+  const match = matchedAggregate(facility, listing);
+  if (!match || match.useForGrade !== true) return null;
+  // Google's overall rating has no 730-day filter. The count determines
+  // eligibility only. It never increases the usual 15% weight.
   return {
-    ...batch.profile,
-    userRatingCount: count,
-    rating: sum / count,
-    distribution,
-    points: count >= minimumReviews ? ((sum - count) * 25) / count : null,
+    rating: match.rating,
+    userRatingCount: match.userRatingCount,
+    points: match.userRatingCount >= minimumReviews ? match.rating * 25 - 25 : null,
   };
 }

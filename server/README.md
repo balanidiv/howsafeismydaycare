@@ -125,29 +125,39 @@ Use `/health` for process boot and `/ready` for monitoring. Readiness requires a
 
 ## Community evidence
 
-Run `node dist/community.js approved.json` from server after migrations. Only import licensed, reviewed material. Each file replaces a single TX location’s evidence. Validate the location against name, address and operation IDs. Use an empty items array to remove all evidence. Reconcile removals and corrections before each publication. Never ingest private communications, speculation about children or raw usernames. No external collection is enabled.
+Google reviews use a location’s **overall rating and count**. Texas activities and public Reddit comments use a 730-day window. These are separate inputs to the [Texas rubric](src/rubric.ts).
 
-Use string `operationId` and `operationNumber`, set `locationChecked` and `reuseApproved` to true after review, and provide an `items` array. See [the importer](src/community.ts) for the full schema. Use one direct experience per contributor per channel. Each rating or comment needs a unique `sourceId`, pseudonymous `contributorKey`, `published` in UTC ISO format and an HTTPS permalink in `url`. Document the source agreement and human review separately. The flags record that review and cannot grant permission.
+### Google Places rating
 
-- Include at most one `kind: "google-reviews"` group per location. Its `profile` must contain a verified Google Place `id`, `name` and `address` including city and ZIP. Check the Place ID independently. The importer validates its format and compares the profile with the active Texas location in a transaction. A changed or archived location loses its review contribution when graded.
-- Set `scoreUseApproved: true` only for a source that permits retention, display and use to calculate the HowSafe grade. Each entry in `ratings` needs the four fields above and integer `stars` from 1 to 5. Exclude names and review text. Repeated IDs, reviewer keys or links reject the import. Historical `kind: "review"` entries lack Google provenance and do not contribute.
-- For `kind: "reddit"` include `sentiment` as `positive`, `mixed` or `negative`. Use mixed for balanced feedback and exclude ambiguous matches. Include any retained Reddit evidence in the same replacement file.
+[Place Details (New)](https://developers.google.com/maps/documentation/places/web-service/place-details) returns `rating` and `userRatingCount`. The count includes ratings with or without written feedback. No date filter applies to the overall average. The app requests no individual reviews or author names and infers no distribution of stars.
 
-The [Texas rubric](src/rubric.ts) counts ratings from at least three distinct contributors at the same location in the past 730 days. The review score is `25 × (mean stars − 1)` before rounding. It carries the existing 15% weight. Missing components are excluded from the denominator and safety limits still apply. The [fictional sample](scripts/previewData.ts) has 38 ratings totaling 179 stars. Its review score is 92.8/100 and its provisional grade changes from 89 (B) to 90 (A).
+With at least three ratings on a matched profile, the review score is `25 × (rating − 1)` out of 100. One star yields a valid zero. Additional ratings never increase the usual 15% weight. Missing scores are excluded from the denominator. Grade limits still apply. The [fictional example](scripts/previewData.ts) has 4.7 stars from 38 ratings, worth 92.5/100 for reviews. With no Reddit score, reviews account for 15 ÷ 95 of the grade. This changes a provisional 89 (B) to a provisional 90 (A).
+
+[Business Profile](https://developers.google.com/my-business/content/policies) covers listings you own or are authorized to manage. For public listings, review the [Maps terms, section 3.2.3](https://cloud.google.com/maps-platform/terms) and [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies) for directory, derived content, retention and attribution restrictions. Confirm permission for the intended use and set provider quotas before activation. The rating fields trigger the Place Details Enterprise SKU.
+
+The default is a [Maps search link](../google-profile.js) with no Places requests. The web process reads these settings at startup. Keep the key out of browser code and offline exports.
+
+| Web setting | Purpose |
+| --- | --- |
+| `GOOGLE_PLACES_API_KEY` | Restricted server credential for Places API (New). |
+| `GOOGLE_PLACES_BY_OPERATION` | JSON object with exact Texas operation numbers as keys and reviewed, bare Place IDs as values. Verify the campus independently before mapping. |
+| `GOOGLE_PLACES_USE_FOR_GRADE` | Leave unset for display only. Set to `true` only if permission includes combining ratings with the HowSafe grade. |
+
+With a key and mapping, opening a current daycare record may make one billable request. [The lookup](src/googleRatings.ts) checks ID, name, street, city and ZIP. A mismatch, a permanently closed or future Google profile, unsupported attribution, a failed response or a timeout leaves the Maps search link. Each process limits attempts to 20 per IP per minute. Set provider quotas to limit total costs.
+
+Searches, HEAD, recognized prefetches and link previews, the worker, MCP and offline previews make no Places requests. For locations with dynamic grades, open the record from search to see the grade. MCP identifies its grade as based on stored records. Responses with ratings use `private, no-store`. The application excludes the Places response from storage and structured data. Removing a mapping disables the lookup after a restart.
+
+### Stored community submissions
+
+Run `node dist/community.js approved.json` from server after migrations. A file replaces one location’s approved evidence. To withdraw it, submit an empty `items` array. Verify the name, address, operation ID and number. Document reuse rights separately. The [importer](src/community.ts) accepts string `operationId` and `operationNumber`, `locationChecked: true`, `reuseApproved: true` and the items.
+
+For public Reddit comments, use `kind: "reddit"` and `sentiment` of `positive`, `mixed` or `negative`. Each item needs a distinct `sourceId`, pseudonymous `contributorKey`, `published` in UTC ISO format and an HTTPS permalink in `url`. Include one direct experience per contributor. The minimum is three contributors in the last 730 days. Exclude private communications, speculation about children and raw usernames. Legacy `kind: "review"` entries are accepted for compatibility and carry no Google weight. The importer cannot be used to set a Google average.
 
 ### Daycare pages
 
 Run `npm run preview -- 4173` with an available port. Open `/tx/900001?q=Austin` for the fictional Ink record, `/tx/900003` for a high-risk finding, `/tx/900004` for a record with no score and `/tx/900006` for a temporary closure. The keyboard controls for the timeline are Left, Right, Home and End. A server-rendered list and both supporting sections work with JavaScript disabled. Regenerate the offline demo with `npm run preview:export`.
 
 The record uses a Latin subset of [Allo Variable 1.2.5](https://github.com/joshpuckett/allo) by Josh Puckett. The axes for weight, roundness and optical sizing are preserved. Serve `src/fonts/OFL.txt` with the font and retain the license in offline exports.
-
-### Optional Google Maps stars
-
-By default the record links to Google Maps without requesting a rating. The web process accepts a restricted server-side `GOOGLE_PLACES_API_KEY` and `GOOGLE_PLACES_BY_OPERATION`, a JSON object mapping reviewed Texas operation numbers to bare Google Place IDs. Both settings are necessary. Leave them unset until permitted use for this directory is established. The demo uses only fictional data.
-
-A normal page view for an approved location without a review group can make a billable [Place Details request](https://developers.google.com/maps/documentation/places/web-service/place-details). Set provider quotas and review [Google Maps attribution and usage requirements](https://developers.google.com/maps/documentation/places/web-service/policies) and [section 3.2.3 of the Maps terms](https://cloud.google.com/maps-platform/terms) before activation. The web app compares the ID, name and address including ZIP, withholds results that need third-party attribution and falls back to a Maps link on timeouts or missing data. The Places response is excluded from storage, the rubric and structured data. Tests use a stubbed response.
-
-The [Places API review list](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places) contains up to five reviews sorted by relevance. Its all-time rating and count cannot establish the eligible set for a 730-day score. Never submit those responses to the community importer under the standard terms.
 
 ### Homepage map
 

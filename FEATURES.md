@@ -7,7 +7,7 @@
 - Browse Texas providers without signing in. Search by daycare name, city, ZIP, operation number or ID. For two-part Texas operation numbers, enter the first number or both parts with a hyphen. Return to the same search and page. Austin is the default.
 - View licensed centers, licensed and registered homes and listed family homes. See operating status, temporary closures, location, capacity, ages, schedule, corrective and adverse actions and the link to Texas HHSC. Archived records retain the last known information.
 - The daycare page uses Allo and a clickable grade stamp. Select a date or switch to a list to see the last 730 days. Reports and assessments are labeled separately from inspections. Full history includes older activities and findings without a valid date.
-- Open Google Maps by daycare name and address. When an approved Google review set matches this location, the stars and grade use the same recent reviews. An optional overall Maps rating can be displayed separately and has no weight in the grade.
+- Open Google Maps by daycare name and address. When enabled, the record shows fractional stars and the overall count for a matched Google Place. The same average can supply the Google reviews portion of the grade. The fictional demo lets you change the rating and count.
 - See risk levels, standards and findings. Correction at inspection, correction dates and state verification are separate. The record flags missing evidence, pending results, severe findings and inconsistent dates.
 - Browse on mobile or desktop with keyboard navigation, focus indicators, translucent controls, motion preferences and a solid background fallback.
 
@@ -15,7 +15,7 @@
 
 - Every record has a letter. The public guide and expandable score table explain the last 730 days, grade thresholds, limits and adjusted weights. Grades are independent of HHSC and cannot predict safety.
 - The usual weights are inspections 25%, violation frequency 20%, severity 35%, Google reviews 15% and public Reddit comments 5%. Missing sources are excluded. A C with no score is a placeholder.
-- The community importer requires location matching, permission for reuse and source links. Google reviews require permission to use individual ratings for grading. Three distinct reviewers in the last 730 days are needed to include the review score. The demo compares the grade with and without fictional reviews. No live review or Reddit feed is connected.
+- Google reviews use the location’s overall rating once at least three ratings are available. This includes ratings without written feedback. Texas records and approved public Reddit comments use the last 730 days. See [data and scoring](server/README.md#community-evidence) for access, cost controls and matching. No live ratings or Reddit feed is enabled by default.
 
 ## Accounts, billing and alerts
 

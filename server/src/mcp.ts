@@ -76,7 +76,7 @@ export async function handleGetFacilityRecord(db: pg.Pool, operation_number: str
       corrected_date: d.corrected_date,
       date_correction_verified: d.date_correction_verified,
     })),
-    note: "Grade is ours, not the state's. See /about for weights.",
+    note: "HowSafe calculates this grade from stored records. It excludes live Google ratings that may appear on the daycare page. See /about for weights.",
   };
 }
 

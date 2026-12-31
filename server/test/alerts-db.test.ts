@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { hostedFlows, setupHosted } from "./hostedFlows.js";
 import { accountFor } from "../src/clerk.js";
 import type { AddressInfo } from "node:net";
@@ -801,10 +802,8 @@ dbTest("approved evidence replaces a single matching location and can be withdra
 });
 
 dbTest(
-  "Google review imports protect the current location, recalculate after a move and support withdrawal",
+  "Place Details affects the current request only and follows the current Texas record",
   async () => {
-    const { replaceEvidence } = await import("../src/community.js");
-    const { gradeFacility } = await import("../src/grade.js");
     const { applyFacilityWrites } = await import("../src/upsert.js");
     const number = "fixture-google-score";
     await seedFacility(number);
@@ -833,66 +832,49 @@ dbTest(
         ]),
       );
     await refresh(address, "30");
-    const published = new Date(Date.now() - 86400000).toISOString();
-    const group = {
-      kind: "google-reviews",
-      profile: { id: "demo_place_001", name: "Seed Care", address: address + ", USA" },
-      scoreUseApproved: true,
-      ratings: [5, 4, 3].map((stars, n) => ({
-        sourceId: "source-" + n,
-        contributorKey: "key-" + n,
-        published,
-        stars,
-        url: "https://example.org/rating/" + n,
-      })),
-    };
-    const input = {
-      operationNumber: number,
-      operationId: "op-" + number,
-      reuseApproved: true,
-      locationChecked: true,
-      items: [group],
-    };
-    const read = async () => {
-      const { rows } = await db().query("SELECT * FROM facilities WHERE operation_number=$1", [number]);
-      return gradeFacility(
-        rows[0],
-        [
-          {
-            activity_id: "clean",
-            activity_date: published,
-            activity_type: "Inspection",
-            violation_found: "No",
-          },
-        ],
-        [],
-      );
-    };
-    assert.equal((await read()).grade.score, 100);
-    await replaceEvidence(db(), input);
-    const first = await read();
-    assert.equal(first.scoringReviews?.rating, 4);
-    assert.equal(first.grade.parts[3].value, 75);
-    assert.equal(first.grade.score, 96);
-    const other = { ...group, profile: { ...group.profile, address: "102 Main St, Austin, TX 78704" } };
-    await assert.rejects(replaceEvidence(db(), { ...input, items: [other] }), /location mismatch/);
-    await assert.rejects(replaceEvidence(db(), { ...input, items: [{ ...group, scoreUseApproved: false }] }));
-    assert.deepEqual(await read(), first);
-    await refresh(address, "35");
-    assert.deepEqual(await read(), first);
-    await refresh(other.profile.address, "40");
-    assert.equal((await read()).grade.score, 100);
-    assert.equal((await read()).scoringReviews, null);
-    await assert.rejects(replaceEvidence(db(), input), /location mismatch/);
-    await replaceEvidence(db(), { ...input, items: [other] });
-    assert.equal((await read()).grade.score, 96);
-    await db().query("UPDATE facilities SET removed_from_source=true WHERE operation_number=$1", [number]);
-    assert.equal((await read()).scoringReviews, null);
-    await assert.rejects(replaceEvidence(db(), { ...input, items: [other] }), /location mismatch/);
-    await replaceEvidence(db(), { ...input, items: [] });
-    await refresh(other.profile.address, "45");
-    assert.equal((await read()).grade.parts[3].value, null);
-    assert.equal((await read()).grade.score, 100);
+    await db().query(
+      "INSERT INTO inspections (activity_id, operation_id, activity_date, activity_type, violation_found, raw, content_hash) VALUES ($1,$2,$3,'Inspection','No','{}'::jsonb,'clean')",
+      ["clean-" + number, "op-" + number, new Date(Date.now() - 86400000).toISOString()],
+    );
+    const id = "demo_place_001";
+    const location = { id, displayName: { text: "Seed Care" }, formattedAddress: address + ", USA", rating: 4, userRatingCount: 15 };
+    let calls = 0;
+    const app = createApp(
+      { GOOGLE_PLACES_API_KEY: "fake", GOOGLE_PLACES_BY_OPERATION: JSON.stringify({ [number]: id }), GOOGLE_PLACES_USE_FOR_GRADE: "true" },
+      { db: db(), placesFetch: async () => { calls++; return Response.json(location); } },
+    );
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/tx/" + number;
+      const page = async () => {
+        const r = await fetch(url);
+        assert.equal(r.status, 200);
+        return r.text();
+      };
+      const stored = async () => (await db().query("SELECT * FROM facilities WHERE operation_number=$1", [number])).rows[0];
+      const before = await stored();
+      const first = await page();
+      assert.match(first, /96 \/ 100/);
+      assert.match(first, /15 reviews on/);
+      assert.deepEqual(await stored(), before);
+      await refresh(address, "35");
+      assert.match(await page(), /96 \/ 100/);
+      await refresh("102 Main St, Austin, TX 78704", "40");
+      const moved = await page();
+      assert.match(moved, /100 \/ 100/);
+      assert.doesNotMatch(moved, /class="stars"|query_place_id=/);
+      await refresh(address, "45");
+      assert.match(await page(), /96 \/ 100/);
+      await db().query("UPDATE facilities SET removed_from_source=true WHERE operation_number=$1", [number]);
+      const archived = await page();
+      assert.doesNotMatch(archived, /class="stars"|query_place_id=/);
+      assert.equal(calls, 4, "an archived record must not request a rating");
+      assert.doesNotMatch(JSON.stringify(await stored()), /demo_place_001|userRatingCount|formattedAddress/);
+    } finally {
+      server.close();
+      await once(server, "close");
+    }
   },
 );
 

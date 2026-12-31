@@ -62,6 +62,10 @@
 .directory .card:first-child {
   border-top: 0;
 }
+.directory .card.grade-on-open {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "main learn" "driver learn";
+}
 .directory .directory-grade {
   grid-area: tile;
   align-self: start;
@@ -122,6 +126,10 @@
 }
 
 @media (max-width: 640px) {
+  .directory .card.grade-on-open {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main" "driver" "learn";
+  }
   .directory .card {
     padding-right: 0;
     column-gap: 10px;

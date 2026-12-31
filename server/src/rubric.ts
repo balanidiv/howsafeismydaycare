@@ -1,5 +1,5 @@
 import type { Evidence } from "./community.js";
-import { googleReviewScore, minimumReviews } from "./googleReviewScore.js";
+import { googleReviewScore, minimumReviews, type GoogleListing } from "./googleReviewScore.js";
 
 export const rubric = {
   inspections: [
@@ -20,7 +20,7 @@ export const rubric = {
   reviews: [
     15,
     "Google reviews",
-    "Use one rating per reviewer at this location in the last 730 days. At least three reviewers must qualify. One to five stars earn 0, 25, 50, 75 or 100 points. Average those points before rounding.",
+    "Use the overall Google rating for this location when at least three ratings are available. Subtract one star and multiply by 25. The number of ratings does not increase the weight.",
   ],
   reddit: [
     5,
@@ -35,7 +35,14 @@ const level = (d: Row) =>
     .toUpperCase()
     .trim()
     .replace(/-/g, " ");
-export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Date.now(), facility: Row = {}) {
+export function calculate(
+  acts: Row[],
+  defs: Row[],
+  items: Evidence[],
+  now = Date.now(),
+  facility: Row = {},
+  googleListing?: GoogleListing,
+) {
   const start = now - 730 * 86400000;
   const dated = new Map(acts.map((a) => [a.activity_id, Date.parse(String(a.activity_date))]));
   const recent = (date: number) => date >= start && date <= now;
@@ -61,7 +68,7 @@ export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Dat
   const high = violations.filter((d) => level(d) === "HIGH");
   const uncorrectedHigh = high.some((d) => !d.corrected_date && !d.date_correction_verified);
   const incomplete = defs.filter(missing).length;
-  const scoringReviews = googleReviewScore(facility, items, start, now);
+  const scoringReviews = googleReviewScore(facility, googleListing);
   const reviewCount = scoringReviews?.userRatingCount ?? 0;
   const comments = items.flatMap((i) =>
     i.kind === "reddit" && recent(Date.parse(i.published))
@@ -81,15 +88,15 @@ export function calculate(acts: Row[], defs: Row[], items: Evidence[], now = Dat
       n ? (100 * clean) / n : null,
       n ? clean + " of " + n + " clean" : "No scored inspections",
     ),
-    part("count", n || v ? 100 - (20 * v) / divisor : null, v + " dated"),
-    part("risk", n || v ? severity : null, high.length + " High"),
+    part("count", n || v ? 100 - (20 * v) / divisor : null, v + (v === 1 ? " dated violation" : " dated violations")),
+    part("risk", n || v ? severity : null, high.length + (high.length === 1 ? " high-risk violation" : " high-risk violations")),
     part(
       "reviews",
       scoringReviews?.points ?? null,
       scoringReviews && reviewCount >= minimumReviews
-        ? `${reviewCount} reviews · ${scoringReviews.rating.toFixed(1)} of 5 stars`
+        ? `${reviewCount} ratings · ${Number(scoringReviews.rating.toFixed(2))} of 5 overall`
         : reviewCount
-          ? `${reviewCount} eligible · ${minimumReviews} required`
+          ? `${reviewCount} ${reviewCount === 1 ? "rating" : "ratings"} · ${minimumReviews} required`
           : "No eligible review data",
     ),
     part(

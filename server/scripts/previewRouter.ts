@@ -4,7 +4,7 @@ import { FREE, PLUS } from "../src/config.js";
 import { previewReviews } from "./previewReviews.js";
 import { escapeHtml as esc, layout } from "../src/html.js";
 import { renderAbout, renderFacilityPage, renderHome } from "../src/pages.js";
-import { seed, inspect, type Entry } from "./previewData.js";
+import { seed, inspect, sampleRating, type Entry } from "./previewData.js";
 import { previewViolationEmail } from "../demo/previewEmail.js";
 
 const email = "parent@example.test";
@@ -202,6 +202,22 @@ export function previewRouter(
   }
 
   if (req.method === "POST") {
+    // Only the fictional, session-local demo can edit a rating.
+    if (req.path === "/demo/rating" || req.path === "/demo/rating/reset") {
+      const entry = find(args.number);
+      if (!entry) return redirect("/demo");
+      if (req.path === "/demo/rating/reset") {
+        entry.googleListing = seed().find(r => r.facility.operation_number === args.number)?.googleListing;
+      } else {
+        const rating = Number(args.rating);
+        const count = Number(args.count);
+        if (rating >= 1 && rating <= 5 && Number.isInteger(rating * 10) &&
+            Number.isInteger(count) && count >= 1 && count <= 999999) {
+          sampleRating(entry, rating, count);
+        }
+      }
+      return redirect("/demo/profile/" + encodeURIComponent(args.number));
+    }
     if (req.path === "/demo/reset") {
       Object.assign(s, fresh());
       return redirect("/");

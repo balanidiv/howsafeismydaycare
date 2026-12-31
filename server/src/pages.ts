@@ -1,6 +1,7 @@
 import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js";
 import { icon, stamp, wordmark } from "./daycareIcons.js";
-import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReviewComparison, type GoogleListing } from "./daycareProfile.js";
+import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
+import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
 import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
 import { accountsConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
@@ -83,6 +84,8 @@ export function renderHome(opts: {
   hasNext?: boolean;
   rows: Array<{
     facility: FacilityRow;
+    googleListing?: GoogleListing;
+    gradeOnOpen?: boolean;
     inspections: InspectionRow[];
     violations: ViolationRow[];
   }>;
@@ -110,8 +113,8 @@ export function renderHome(opts: {
        <p>We cover Texas only. Try a daycare name, city, ZIP code or operation number.</p>
        <a href="${HHSC_SEARCH}">Search the official Texas directory ↗</a>`;
   const cards = opts.rows
-    .map(({ facility, inspections, violations }) => {
-      const { grade, driver } = gradeFacility(facility, inspections, violations);
+    .map(({ facility, inspections, violations, googleListing, gradeOnOpen }) => {
+      const { grade, driver } = gradeFacility(facility, inspections, violations, Date.now(), googleListing);
       const high = grade.uncorrectedHigh
         ? '<div class="high-word">High-risk violation with no recorded correction date</div>'
         : "";
@@ -122,7 +125,8 @@ export function renderHome(opts: {
       const placeholder = grade.raw === null;
       const caption = placeholder ? "Placeholder" : grade.provisional ? "Provisional" : "Grade";
       const last = lastInspection(inspections.map((row) => ({ ...row, ...row.raw })));
-      return `<article class="card">
+      const action = gradeOnOpen ? "View grade and record" : "View record";
+      return `<article class="card${gradeOnOpen ? " grade-on-open" : ""}">
         <div class="card-main">
           <h2>${escapeHtml(name)}</h2>
           <div class="file-kicker">
@@ -133,12 +137,12 @@ export function renderHome(opts: {
           </div>
           ${high}
         </div>
-        <div class="directory-grade" role="img" aria-label="${placeholder ? "C is a placeholder" : escapeHtml(grade.label + " " + grade.letter)}">
+        ${gradeOnOpen ? "" : `<div class="directory-grade" role="img" aria-label="${placeholder ? "C is a placeholder" : escapeHtml(grade.label + " " + grade.letter)}">
           <span class="grade-tile ${grade.cls}${placeholder ? " no-evidence" : ""}">${grade.letter}</span>
           ${caption}
-        </div>
-        ${gradeSummary((placeholder ? "No scorable evidence. " : "") + driver, last)}
-        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(q, page)}" aria-label="View record for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">View record</a>
+        </div>`}
+        ${gradeSummary((placeholder && !gradeOnOpen ? "No scorable evidence. " : "") + driver, last)}
+        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(q, page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action}</a>
       </article>`;
     })
     .join("");
@@ -216,7 +220,8 @@ export function renderFacilityPage(opts: {
   const highWithoutDate = violations.filter(
     (d) => String(d.standard_risk_level).trim().toUpperCase() === "HIGH" && !hasValidDate(d),
   ).length;
-  const { grade, driver, scoringReviews } = gradeFacility(facility, opts.inspections, opts.violations, now);
+  const listing = matchedAggregate(facility, opts.googleListing);
+  const { grade, driver, scoringReviews } = gradeFacility(facility, opts.inspections, opts.violations, now, listing);
   const removed = Boolean(facility.removed_from_source);
   const tileCls = removed ? "g-closed" : grade.cls;
   const zip = zipOf(facility);
@@ -321,7 +326,7 @@ export function renderFacilityPage(opts: {
     ? "C is a placeholder. There is too little evidence to assess care quality or give a score."
     : !missing.length
       ? "All five sources contributed."
-      : `Available sources cover ${grade.coverage}% of the usual weight. We had too little evidence to include ${escapeHtml(missingList)}.`;
+      : `Available sources cover ${grade.coverage}% of the usual weight. This grade excludes ${escapeHtml(missingList)}.`;
   const dateWarning = highWithoutDate
     ? `<p class="missing-correction">${highWithoutDate === 1
         ? "One severe finding has"
@@ -392,7 +397,7 @@ export function renderFacilityPage(opts: {
       </div>
       <div class="contact">
         <p>${escapeHtml(address || "Address not listed")}</p>
-        ${googleReviews(facility, sample, scoringReviews ?? opts.googleListing, !!scoringReviews)}
+        ${googleReviews(facility, sample, listing)}
       </div>
       <a class="grade-link grade-tile ${tileCls}" href="#score">
         <span class="sr">HowSafe grade ${noScore ? "unavailable" : grade.letter + ", " + grade.score + " out of 100"}.</span>
@@ -437,14 +442,14 @@ export function renderFacilityPage(opts: {
         ${dateWarning}
         ${ceiling}
         <p>${coverage}</p>
-        ${scoringReviews?.points != null ? `<p class="review-weight"><strong>${scoringReviews.userRatingCount} Google reviews</strong> averaged ${scoringReviews.rating.toFixed(2)} stars. That earns ${Number(scoringReviews.points.toFixed(1))} out of 100 for the ${rubric.reviews[0]}% review portion.</p>${comparison}`
-          : scoringReviews ? "<p>Fewer than three Google reviewers qualified. These stars do not affect the grade.</p>"
-          : opts.googleListing ? "<p>The overall Google Maps rating is shown for reference. Only eligible individual reviews count.</p>" : ""}
+        ${scoringReviews?.points != null ? `<p class="review-weight"><strong>${scoringReviews.userRatingCount.toLocaleString("en-US")} Google reviews</strong> average ${Number(scoringReviews.rating.toFixed(2))} out of 5 overall. That earns ${Number(scoringReviews.points.toFixed(1))} out of 100 for the ${rubric.reviews[0]}% review portion.</p>${comparison}`
+          : scoringReviews ? "<p>Google reviews count once this location has at least three ratings.</p>"
+          : listing ? "<p>The overall Google Maps rating is shown for reference and does not affect this grade.</p>" : ""}
         <p class="muted">${sample ? "Fictional record and ratings. " : ""}Texas HHSC does not assign these grades.</p>
         <details>
           <summary>See the score breakdown</summary>
           <table>
-            <caption>Scores out of 100 over 730 days. “Used” is the weight after excluding missing sources. Values are rounded for display. A dash means no score is available.</caption>
+            <caption>Texas records and Reddit cover 730 days. Google reviews use the overall rating. “Used” excludes missing sources. Scores are out of 100. A dash means unavailable.</caption>
             <thead><tr><th scope="col">Source</th><th scope="col">Usual</th><th scope="col">Used</th><th scope="col">Score</th></tr></thead>
             <tbody>${scoreRows}</tbody>
           </table>
@@ -530,8 +535,9 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
         <p>We call High findings severe, Medium High and Medium findings moderate, and Medium Low and Low findings minor. Each finding also shows the state’s original risk level.</p>
         <p>The state records correction and verification dates separately. A missing verification date alone does not mean a problem remains open.</p>
         <h3>Google reviews and public Reddit comments</h3>
-        <p>Only approved reviews for this exact location count. The overall Google Maps average can include older reviews. We use the individual star ratings that qualify in the last 730 days, one per reviewer. Google reviews and Reddit comments each need at least three contributors. We omit a missing source instead of assigning zero.</p>
-        <p>For example, two five-star ratings and one four-star rating earn 100, 100 and 75 points. Their average is 91.7 out of 100. Google reviews have a usual weight of 15%. When another source is missing, the score table shows the adjusted weight.</p>
+        <p>Where permitted, we use the overall Google Maps rating for the same daycare and address. It includes ratings with or without written comments and can include older ratings. We need at least three ratings. The score breakdown shows whether they count.</p>
+        <p>For example, a 4.7 average earns (4.7 − 1) × 25 = 92.5 out of 100. Google reviews normally count for 15%. With all three Texas scores and no Reddit score, their share is 15 ÷ 95, or 15.79%.</p>
+        <p>Public Reddit comments require at least three contributors in the last 730 days. We exclude missing sources from the calculation.</p>
         <p>These opinions are separate from state findings. Check the official file for current details and ask the daycare about corrections.</p>
       </section>
     </main>

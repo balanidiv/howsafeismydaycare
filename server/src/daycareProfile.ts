@@ -2,15 +2,8 @@ import googleProfile from "../../google-profile.js";
 import { escapeHtml as esc } from "./html.js";
 import { icon, stars } from "./daycareIcons.js";
 import { gradeFacility } from "./grade.js";
+import type { GoogleListing } from "./googleReviewScore.js";
 import { type FacilityRow, type InspectionRow, type ViolationRow, licenseStatus } from "./queries.js";
-
-export type GoogleListing = {
-  id: string;
-  name: string;
-  address: string;
-  rating: number;
-  userRatingCount: number;
-};
 
 // Only shorten the state export's known "CITY TX- ZIP ZIP4" suffix. Keep the
 // source text in the full file and leave any mixed-case or unfamiliar address alone.
@@ -35,22 +28,12 @@ export function recordAddress(source: string, city: string | undefined) {
   return `${titleWords(street)}, ${displayCity(city)}, TX ${match[2]}`;
 }
 
-export function googleReviews(facility: FacilityRow, sample: boolean, listing?: GoogleListing, recent = false) {
+export function googleReviews(facility: FacilityRow, sample: boolean, listing?: GoogleListing) {
   const profile = googleProfile(facility, listing);
   if (!profile) return "";
-  const matched = new URL(profile.href).searchParams.has("query_place_id");
   const href = sample ? `/demo/profile/${encodeURIComponent(facility.operation_number)}` : profile.href;
   const attributes = sample ? 'title="Google profile demo"' : 'target="_blank" rel="noopener noreferrer"';
-  // A reviewed batch uses a 730-day window. A live profile average is display-only.
-  if (
-    !matched ||
-    !listing ||
-    !Number.isFinite(listing.rating) ||
-    listing.rating < 1 ||
-    listing.rating > 5 ||
-    !Number.isSafeInteger(listing.userRatingCount) ||
-    listing.userRatingCount <= 0
-  ) {
+  if (!listing || !new URL(profile.href).searchParams.has("query_place_id")) {
     return `<a class="google-profile" href="${esc(href)}" ${attributes}>${profile.label} ${icon("out")}</a>`;
   }
   const value = Number(listing.rating.toFixed(1));
@@ -58,7 +41,7 @@ export function googleReviews(facility: FacilityRow, sample: boolean, listing?: 
   return `<a class="google-profile reviews" href="${esc(href)}" ${attributes}>
     <span class="score">${value.toFixed(1)}<span class="sr"> out of five</span></span>
     ${stars(value)}
-    <span class="google">${total.toLocaleString("en-US")} ${recent && !sample ? "recent " : ""}${total === 1 ? "review" : "reviews"} on <span translate="no">Google Maps</span></span>${icon("out")}
+    <span class="google">${total.toLocaleString("en-US")} ${total === 1 ? "review" : "reviews"} on <span translate="no">Google Maps</span></span>${icon("out")}
   </a>`;
 }
 
@@ -69,12 +52,7 @@ export function sampleReviewComparison(
   now: number,
 ) {
   const { facility, inspections, violations } = record;
-  const baseline = gradeFacility(
-    { ...facility, community: facility.community?.filter((e) => e.kind !== "google-reviews") },
-    inspections,
-    violations,
-    now,
-  ).grade;
+  const baseline = gradeFacility(facility, inspections, violations, now).grade;
   if (baseline.score === null || grade.score === null) return "";
   return `<div class="review-comparison">
     <p>Without reviews <strong>${baseline.letter} · ${baseline.score}/100</strong></p>
