@@ -144,3 +144,42 @@ footer .site-footer {
 .policy section p { margin: 0; line-height: 1.65; }
 .policy a, .alert-hub p a { text-underline-offset: 3px; }
 .site-footer nav { display: flex; gap: 0 20px; flex-wrap: wrap; }
+
+.alert-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  justify-content: space-between;
+}
+.alert-hub .plan-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 294px), 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+.alert-hub .plan-options .alert-panel, .alert-hub #plan {
+  margin: 0;
+  border: 1px solid #c9ddd3;
+  border-radius: 22px;
+  padding: clamp(18px, 3vw, 26px);
+  background: white;
+  scroll-margin-top: 96px;
+}
+.alert-hub #plan {
+  background: #e5f2eb;
+  border-color: #bfdccf;
+}
+.alert-hub > #plan { margin-block: 24px; }
+.alert-hub .plan-options .alert-panel {
+  display: flex;
+  flex-direction: column;
+}
+.alert-hub .plan-options p { margin: 12px 0 20px; }
+.alert-hub .plan-options .clerk-login { margin: auto 0 0; align-self: flex-start; }
+.alert-hub .signup .clerk-login { color: #144f42; background: #e4f1ea; }
+.alert-hub .signup .clerk-login:hover { background: #cbe6d9; }
+.alert-hub .alert-note + .alert-note { margin-top: 12px; }
+.alert-hub #plan small { display: block; margin-top: 12px; }
+.alert-hub #plan p a { white-space: normal; }
+.alert-hub #plan form { margin-top: 14px; }
+.alert-hub [hidden] { display: none; }

@@ -7,7 +7,7 @@ export async function recordCheck(
   result: RefreshResult | null,
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const configured = Boolean(alertsConfigured(env) && env.CLERK_SECRET_KEY && env.PUBLIC_BASE_URL);
+  const configured = Boolean(alertsConfigured(env) && (env.CLERK_SECRET_KEY || env.CLERK_INSTANCE_ID) && env.PUBLIC_BASE_URL);
   const alerts = result?.alerts;
   const delivered = Boolean(alerts && !alerts.skipped && alerts.failed === 0 && alerts.queued === 0);
   await db.query(

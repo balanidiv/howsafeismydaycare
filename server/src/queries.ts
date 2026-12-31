@@ -101,9 +101,10 @@ export async function searchFacilities(
     params.push("AUSTIN");
     clauses.push(`upper(city) = $${params.length}`);
   }
+  const priority = /^\d+$/.test(q) ? `(operation_number = $${params.length}) DESC, ` : "";
   params.push(limit, opts.offset ?? 0);
   const sql = `SELECT * FROM facilities WHERE ${clauses.join(" AND ")}
-    ORDER BY operation_name ASC, operation_id ASC
+    ORDER BY ${priority}operation_name ASC, operation_id ASC
     LIMIT $${params.length - 1} OFFSET $${params.length}`;
   const res = await db.query(sql, params);
   return res.rows as FacilityRow[];

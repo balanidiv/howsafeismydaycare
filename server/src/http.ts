@@ -12,7 +12,11 @@ export function asyncHandler(fn: RequestHandler): RequestHandler {
 }
 
 export const errorMiddleware: ErrorRequestHandler = (err, req, res, next) => {
-  console.error(err);
+  if (req.path.startsWith("/hooks/") || req.path.startsWith("/alerts") || req.path === "/unsubscribe") {
+    // Database and SDK exceptions can include private request or account data.
+    console.error("Account request failed", req.path.startsWith("/hooks/") ? "webhook" : "alerts",
+      typeof err?.code === "string" && /^[A-Z0-9_]{1,40}$/.test(err.code) ? err.code : "request_error");
+  } else console.error(err);
   if (res.headersSent) {
     next(err);
     return;

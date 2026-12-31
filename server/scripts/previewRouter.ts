@@ -154,7 +154,7 @@ export function previewRouter(
       if (!s.signedIn)
         return send(
           signInPage(env, q).replace(
-            /href="https:\/\/preview\.invalid\/google[^"]*"/,
+            /href="https:\/\/preview\.invalid\/google[^"]*"/g,
             () => `href="/demo/google${esc(suffix)}"`,
           ),
         );

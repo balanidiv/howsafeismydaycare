@@ -77,9 +77,23 @@ export function smsConfigured(env: NodeJS.ProcessEnv): boolean {
   );
 }
 
+export function hostedBilling(env: NodeJS.ProcessEnv): boolean {
+  const link = env.STRIPE_PAYMENT_LINK_URL || "";
+  const portal = env.STRIPE_PORTAL_URL || "";
+  const test = link.startsWith("https://buy.stripe.com/test_");
+  return (
+    /^plink_[a-zA-Z0-9]+$/.test(env.STRIPE_PAYMENT_LINK_ID || "") &&
+    /^https:\/\/buy\.stripe\.com\/(?:test_)?[a-zA-Z0-9]+$/.test(link) &&
+    /^https:\/\/billing\.stripe\.com\/p\/login\/(?:test_)?[a-zA-Z0-9]+$/.test(portal) &&
+    portal.startsWith("https://billing.stripe.com/p/login/test_") === test &&
+    (!test || env.RAILWAY_ENVIRONMENT !== "production")
+  );
+}
+
 export function billingConfigured(env: NodeJS.ProcessEnv): boolean {
   return Boolean(
-    alertsConfigured(env) && env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_ID,
+    alertsConfigured(env) && (hostedBilling(env) || env.STRIPE_SECRET_KEY) &&
+    env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_ID,
   );
 }
 
@@ -89,19 +103,45 @@ export const CONSENT_VERSION = "v1";
 export const SMS_CONSENT =
   "I agree to receive recurring automated HowSafe daycare updates at this number when new violations appear. Frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help. Consent is optional and is not required to purchase.";
 
+// Derive the issuer only from the configured public key. Never fetch keys from a token URL.
+export function clerkFrontend(env: NodeJS.ProcessEnv): string | undefined {
+  const match = env.CLERK_PUBLISHABLE_KEY?.match(/^pk_(live|test)_([A-Za-z0-9_=-]+)$/);
+  if (!match || !env.PUBLIC_BASE_URL) return;
+  const value = Buffer.from(match[2], "base64url").toString("utf8");
+  if (!value.endsWith("$")) return;
+  const domain = value.slice(0, -1);
+  if (!/^[a-z0-9.-]+$/.test(domain)) return;
+  if (match[1] === "live") {
+    if (!URL.canParse(env.PUBLIC_BASE_URL)) return;
+    const base = new URL(env.PUBLIC_BASE_URL);
+    if (!base || base.protocol !== "https:" || domain !== "clerk." + base.hostname) return;
+  } else if (env.RAILWAY_ENVIRONMENT === "production" || !domain.endsWith(".clerk.accounts.dev")) {
+    return;
+  }
+  return "https://" + domain;
+}
+
+export function hostedAccounts(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    !env.CLERK_SECRET_KEY && clerkFrontend(env) && env.CLERK_WEBHOOK_SIGNING_SECRET &&
+    /^ins_[A-Za-z0-9]+$/.test(env.CLERK_INSTANCE_ID || ""),
+  );
+}
+
 export function accountsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   if (
     !alertsConfigured(env) ||
     !env.CLERK_PUBLISHABLE_KEY ||
-    !env.CLERK_SECRET_KEY ||
+    !(env.CLERK_SECRET_KEY || hostedAccounts(env)) ||
     !env.CLERK_SIGN_IN_URL ||
     !env.PUBLIC_BASE_URL
   )
     return false;
+  if (!URL.canParse(env.CLERK_SIGN_IN_URL) || !URL.canParse(env.PUBLIC_BASE_URL)) return false;
   const portal = new URL(env.CLERK_SIGN_IN_URL);
   const base = new URL(env.PUBLIC_BASE_URL);
   return (
-    portal.protocol === "https:" &&
+    portal.protocol === "https:" && !portal.username && !portal.password &&
     (base.protocol === "https:" || ["localhost", "127.0.0.1"].includes(base.hostname))
   );
 }

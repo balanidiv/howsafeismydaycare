@@ -28,10 +28,18 @@ export function hasVerifiedGoogle(profiles: GoogleProfile[], email: string) {
 
 // A signed-out parent still receives alerts. Deleted, disabled or changed
 // identities must not deliver to stale email addresses or phone numbers.
-export function verifyRecipient(env: NodeJS.ProcessEnv) {
+export function verifyRecipient(env: NodeJS.ProcessEnv, db?: pg.Pool) {
   const client = env.CLERK_SECRET_KEY ? createClerkClient({ secretKey: env.CLERK_SECRET_KEY }) : null;
   return async (userId: string | null, email: string) => {
-    if (!client || !userId) return false;
+    if (!userId) return false;
+    if (!client) {
+      if (!env.CLERK_INSTANCE_ID || !db) return false;
+      const match = await db.query(
+        `SELECT 1 FROM clerk_identities WHERE instance_id=$1 AND user_id=$2
+         AND verified_email=$3 AND NOT deleted`, [env.CLERK_INSTANCE_ID, userId, email],
+      );
+      return match.rowCount === 1;
+    }
     const user = await client.users.getUser(userId);
     const primary = user.emailAddresses.find((a) => a.id === user.primaryEmailAddressId);
     return (
@@ -83,7 +91,7 @@ export function clerkProvider(env: NodeJS.ProcessEnv): AuthProvider {
 export async function accountFor(db: pg.Pool, identity: Identity): Promise<Account | undefined> {
   const { userId, email } = identity;
   const fields = `id,email,delivery,phone,stripe_customer_id IS NOT NULL AS customer,
-    paid_until>now() AS paid,verify_until>now() AS verifying`;
+    paid_until>now() AS paid,verify_until>now() AS verifying, paid_until, billing_open, cancelling`;
   const existing = await db.query<Account>(`SELECT ${fields} FROM subscribers WHERE clerk_user_id=$1`, [
     userId,
   ]);

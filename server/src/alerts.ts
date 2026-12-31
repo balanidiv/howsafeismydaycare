@@ -134,7 +134,7 @@ export async function sendAlertDigest(opts: {
   const env = opts.env || process.env;
   if (!alertsConfigured(env)) return { skipped: true, reason: "alerts_disabled" };
   const db = opts.db || getPool();
-  const verify = opts.verify ?? verifyRecipient(env);
+  const verify = opts.verify ?? verifyRecipient(env, db);
   const textsEnabled = smsConfigured(env);
   const remaining = await remainingDigestToday(db);
   const pending = await db.query(

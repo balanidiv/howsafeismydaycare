@@ -5,6 +5,9 @@ import {
   PLUS,
   accountsConfigured,
   billingConfigured,
+  clerkFrontend,
+  hostedAccounts,
+  hostedBilling,
   publicBaseUrl,
   smsConfigured,
 } from "./config.js";
@@ -23,7 +26,11 @@ import {
 import { follow, transaction } from "./follows.js";
 import { accountFor, clerkProvider, type AuthProvider } from "./clerk.js";
 import { searchFacilities } from "./queries.js";
-import { signInPage, dashboard, type Account } from "./alertPages.js";
+import { signInPage, dashboard, signingOutPage } from "./alertPages.js";
+import { applyClerkEvent, hostedClerkProvider, signedClerkEvent } from "./clerkEvents.js";
+import { claimDirectPurchase, hostedBillingLink, storePlusEvent } from "./hostedBilling.js";
+import { plusEvent, verifyStripe } from "./plusEvents.js";
+import { fileURLToPath } from "node:url";
 import { createRateLimiter } from "./rateLimit.js";
 import { renderSimple } from "./pages.js";
 
@@ -31,7 +38,34 @@ export type AlertDeps = { auth?: AuthProvider; sms?: Sms; billing?: Billing };
 type Settings = { env: NodeJS.ProcessEnv; db: () => pg.Pool; deps: AlertDeps };
 
 export function registerHooks(app: express.Express, { env, db, deps }: Settings) {
-  if (billingConfigured(env)) {
+  const raw = express.raw({ type: "application/json", limit: "512kb" });
+  if (hostedAccounts(env)) {
+    app.post("/hooks/clerk", raw, asyncHandler(async (req, res) => {
+      let event;
+      try {
+        event = await signedClerkEvent(req, env);
+      } catch {
+        res.sendStatus(400);
+        return;
+      }
+      await applyClerkEvent(db(), event);
+      res.sendStatus(200);
+    }));
+  }
+  if (billingConfigured(env) && hostedBilling(env)) {
+    app.post("/hooks/stripe", raw, asyncHandler(async (req, res) => {
+      let event;
+      try {
+        event = verifyStripe(req.body, req.get("stripe-signature") || "", env);
+      } catch {
+        res.sendStatus(400);
+        return;
+      }
+      const fact = plusEvent(event, env);
+      if (fact) await storePlusEvent(db(), fact, env);
+      res.sendStatus(200);
+    }));
+  } else if (billingConfigured(env)) {
     const api = deps.billing ?? stripeBilling(env);
     app.post(
       "/hooks/stripe",
@@ -73,7 +107,17 @@ export function registerHooks(app: express.Express, { env, db, deps }: Settings)
 }
 
 export function registerAlerts(app: express.Express, { env, db, deps }: Settings) {
-  const auth = accountsConfigured(env) ? (deps.auth ?? clerkProvider(env)) : null;
+  const hosted = accountsConfigured(env) && hostedAccounts(env);
+  const auth = accountsConfigured(env)
+    ? (deps.auth ?? (hosted ? hostedClerkProvider(env, db) : clerkProvider(env))) : null;
+  const useLink = billingConfigured(env) && hostedBilling(env);
+  async function currentAccount(identity: { userId: string; email: string }) {
+    const account = await accountFor(db(), identity);
+    if (useLink && account && await claimDirectPurchase(db(), env, account)) {
+      return accountFor(db(), identity);
+    }
+    return account;
+  }
   if (auth) {
     // Keep the directory, webhook endpoints and health checks independent of Clerk.
     app.use((req, res, next) => {
@@ -82,7 +126,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
     });
   }
   const actions = createRateLimiter({ max: 12, windowMs: 10 * 60 * 1000 });
-  const billing = billingConfigured(env) ? (deps.billing ?? stripeBilling(env)) : null;
+  const billing = billingConfigured(env) && !useLink ? (deps.billing ?? stripeBilling(env)) : null;
   const sms = smsConfigured(env) ? (deps.sms ?? twilioDelivery(env)) : null;
   app.use(["/alerts", "/unsubscribe"], (req, res, next) => {
     res
@@ -90,6 +134,17 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       .set("Referrer-Policy", "same-origin")
       .set("X-Frame-Options", "DENY")
       .set("X-Robots-Tag", "noindex");
+    if (hosted) {
+      const clerk = clerkFrontend(env)!;
+      res.set("Content-Security-Policy", [
+        "default-src 'self'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+        `script-src 'self' ${clerk} https://challenges.cloudflare.com https://*.protect.clerk.com`,
+        `connect-src 'self' ${clerk} https://*.protect.clerk.com:*`,
+        `frame-src ${clerk} https://challenges.cloudflare.com https://*.protect.clerk.com`,
+        "img-src 'self' data: https://img.clerk.com", "style-src 'self' 'unsafe-inline'",
+        "worker-src 'self' blob:",
+      ].join("; "));
+    }
     if (
       req.method === "POST" &&
       req.baseUrl !== "/unsubscribe" &&
@@ -101,6 +156,16 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
     }
     next();
   });
+  if (hosted) {
+    app.get("/alerts/client.js", (_req, res) => {
+      res.type("text/javascript").sendFile(fileURLToPath(new URL("./alerts-client.js", import.meta.url)));
+    });
+    app.get("/alerts/session", asyncHandler(async (req, res) => {
+      const identity = await auth!.identity(req);
+      const account = identity && await currentAccount(identity);
+      res.json({ signedIn: Boolean(identity), paid: Boolean(account?.paid) });
+    }));
+  }
   app.get(
     "/alerts",
     asyncHandler(async (req, res) => {
@@ -108,13 +173,19 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         res.send(renderSimple("Daycare alerts", "Alerts are coming soon."));
         return;
       }
+      if (req.query.session_id !== undefined) {
+        // Never authorize a transaction from the return URL. Strip the Checkout
+        // identifier before loading scripts or navigating anywhere else.
+        res.redirect(303, "/alerts?notice=returned#plan");
+        return;
+      }
       const notice = String(req.query.notice || "");
       const identity = await auth.identity(req);
       if (!identity) {
-        res.send(signInPage(env, String(req.query.q || "").slice(0, 150)));
+        res.send(signInPage(env, String(req.query.q || "").slice(0, 150), notice === "returned"));
         return;
       }
-      const account = await accountFor(db(), identity);
+      const account = await currentAccount(identity);
       if (!account) {
         res
           .status(409)
@@ -177,7 +248,10 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       }
       if (action === "logout") {
         await auth.logout(req);
-        res.redirect(303, "/");
+        if (hosted) {
+          res.clearCookie("__session", { path: "/", secure: true, domain: new URL(publicBaseUrl(env)).hostname });
+          res.send(signingOutPage(env));
+        } else res.redirect(303, "/");
         return;
       }
       if (
@@ -193,7 +267,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         res.redirect(303, "/alerts");
         return;
       }
-      const account = await accountFor(db(), identity);
+      const account = await currentAccount(identity);
       if (!account) {
         res.sendStatus(409);
         return;
@@ -251,6 +325,8 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
           );
         } else if (action === "verify" && sms) {
           back((await finishVerification(db(), id, String(req.body.code || ""), sms)) ? "sms" : "invalid");
+        } else if ((action === "upgrade" || action === "billing") && useLink) {
+          res.redirect(303, await hostedBillingLink(db(), env, id, action === "billing"));
         } else if ((action === "upgrade" || action === "billing") && billing) {
           res.redirect(303, await billingLink(db(), billing, id, action === "billing"));
         } else {

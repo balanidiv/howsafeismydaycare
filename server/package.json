@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Texas HHSC snapshot, facility pages, MCP, and optional email alerts.",
   "scripts": {
-    "build": "tsc && cp src/*.css src/map-index.json dist/ && npm run build:map",
+    "build": "tsc && cp src/*.css src/map-index.json src/alerts-client.js dist/ && npm run build:map",
     "preview": "tsx scripts/preview.ts",
     "preview:export": "tsx scripts/exportPreview.ts",
     "start": "node dist/web.js",
@@ -27,6 +27,7 @@
     "@clerk/express": "^2.1.112",
     "@modelcontextprotocol/sdk": "^1.22.0",
     "express": "^4.21.2",
+    "jose": "^6.3.1",
     "pg": "^8.13.1",
     "stripe": "^23.4.0",
     "twilio": "^6.4.1",

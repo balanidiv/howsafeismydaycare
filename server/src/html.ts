@@ -1,6 +1,8 @@
 import {
   HHSC_SEARCH,
   accountsConfigured,
+  clerkFrontend,
+  hostedAccounts,
   billingConfigured,
   smsConfigured,
   publicBaseUrl,
@@ -35,6 +37,10 @@ export function layout(opts: {
   const canonical = opts.canonicalPath
     ? `<link rel="canonical" href="${escapeHtml(publicBaseUrl(opts.env) + opts.canonicalPath)}" />`
     : "";
+  const accountScripts = opts.alertsPage && opts.env && hostedAccounts(opts.env)
+    ? `<script defer crossorigin="anonymous" data-clerk-publishable-key="${escapeHtml(opts.env.CLERK_PUBLISHABLE_KEY)}"
+       src="${clerkFrontend(opts.env)}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
+       <script defer src="/alerts/client.js"></script>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -45,6 +51,7 @@ export function layout(opts: {
   <link rel="stylesheet" href="/styles.css" />
   ${canonical}
   ${jsonLd}
+  ${accountScripts}
 </head>
 <body>
   <a href="#content" class="skip">Skip to content</a>

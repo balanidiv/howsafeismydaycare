@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { createHmac, randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import type pg from "pg";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import Stripe from "stripe";
+import { hostedClerkProvider } from "../src/clerkEvents.js";
+import { verifyRecipient } from "../src/clerk.js";
+import { billingConfigured, accountsConfigured, clerkFrontend } from "../src/config.js";
+import { createApp } from "../src/web.js";
+
+const secret = randomBytes(32);
+const env = {
+  CLERK_PUBLISHABLE_KEY: "pk_live_" + Buffer.from("clerk.example.org$").toString("base64url"),
+  CLERK_INSTANCE_ID: "ins_example", CLERK_SIGN_IN_URL: "https://accounts.example.org/sign-in",
+  CLERK_WEBHOOK_SIGNING_SECRET: "whsec_" + secret.toString("base64"),
+  RESEND_API_KEY: "test", ALERTS_FROM: "mail@example.org", TOKEN_SECRET: "test",
+  PUBLIC_BASE_URL: "https://example.org", STRIPE_PAYMENT_LINK_ID: "plink_safe",
+  STRIPE_PRICE_ID: "price_safe", STRIPE_PAYMENT_LINK_URL: "https://buy.stripe.com/test_safe",
+  STRIPE_PORTAL_URL: "https://billing.stripe.com/p/login/test_safe", STRIPE_WEBHOOK_SECRET: "whsec_test",
+};
+const email = "parent@example.org";
+const user = {
+  id: "user_example", updated_at: Date.now(), primary_email_address_id: "id1",
+  email_addresses: [{ id: "id1", email_address: email, verification: { status: "verified" } }],
+  external_accounts: [{ provider: "oauth_google", email_address: email, verification: { status: "verified" } }],
+};
+const session = {
+  id: "sess_example", user_id: user.id, status: "active", expire_at: Date.now() + 3600000, user: null,
+};
+
+async function setup(db: pg.Pool) {
+  await db.query("TRUNCATE plus_events,clerk_sessions,clerk_identities");
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const keys = createLocalJWKSet({ keys: [{ ...await exportJWK(publicKey), kid: "local", alg: "RS256" }] });
+  const auth = hostedClerkProvider(env, () => db, keys);
+  const server = createApp(env, { db, auth }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const now = Math.floor(Date.now() / 1000);
+  const cookie = async (claims = {}) => "__session=" + await new SignJWT({
+    sid: session.id, sub: user.id, azp: env.PUBLIC_BASE_URL, iss: clerkFrontend(env),
+    iat: now, nbf: now - 5, exp: now + 60, sts: "active", ...claims,
+  }).setProtectedHeader({ alg: "RS256", kid: "local" }).sign(privateKey);
+  const signed = await cookie();
+  const get = (path: string, c = signed) => fetch(base + path, { redirect: "manual", headers: { cookie: c } });
+  const post = (path: string, fields = {}, origin = env.PUBLIC_BASE_URL) => fetch(base + path, {
+    method: "POST", redirect: "manual", body: new URLSearchParams(fields), headers: { cookie: signed, origin },
+  });
+  async function clerk(type: string, data: unknown, instance = env.CLERK_INSTANCE_ID, age = 0, tamper = false) {
+    const body = JSON.stringify({ object: "event", type, data, instance_id: instance, timestamp: Date.now() });
+    const stamp = String(now - age);
+    const id = "msg_test";
+    const signature = createHmac("sha256", secret).update([id, stamp, body].join(".")).digest("base64");
+    return (await fetch(base + "/hooks/clerk", {
+      method: "POST", headers: {
+        "content-type": "application/json", "svix-id": id, "svix-timestamp": stamp, "svix-signature": "v1," + signature,
+      }, body: tamper ? body + " " : body,
+    })).status;
+  }
+  let count = 0;
+  async function stripe(type: string, obj: unknown, opts: {
+    time?: number; id?: string; live?: boolean; tamper?: boolean;
+  } = {}) {
+    const payload = JSON.stringify({
+      type, id: opts.id || "evt_" + ++count, livemode: opts.live || false,
+      created: now + (opts.time || 0), data: { object: obj },
+    });
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret: env.STRIPE_WEBHOOK_SECRET });
+    return (await fetch(base + "/hooks/stripe", {
+      method: "POST", headers: { "content-type": "application/json", "stripe-signature": signature },
+      body: opts.tamper ? payload + " " : payload,
+    })).status;
+  }
+  async function login() {
+    assert.equal(await clerk("user.created", user), 200);
+    assert.equal(await clerk("session.created", session), 200);
+    assert.equal((await get("/alerts/session")).status, 200);
+  }
+  async function status(c = signed) { return (await (await get("/alerts/session", c)).json()); }
+  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  return { cookie, get, post, clerk, stripe, login, status, close, now };
+}
+
+function payment(now: number) {
+  const customer = "cus_safe";
+  const id = "sub_safe";
+  const end = now + 30 * 86400;
+  const price = {
+    id: env.STRIPE_PRICE_ID, unit_amount: 1000, currency: "usd", billing_scheme: "per_unit",
+    recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
+  };
+  const item = { quantity: 1, price, current_period_start: now - 1, current_period_end: end };
+  const sub = { id, customer, status: "active", items: { data: [item] }, metadata: { application: "safedaycares" } };
+  const checkout = {
+    customer, customer_details: { email }, subscription: id, currency: "usd", mode: "subscription",
+    payment_status: "paid", amount_total: 1000, payment_link: env.STRIPE_PAYMENT_LINK_ID, invoice: "in_safe",
+  };
+  const invoice = {
+    customer, id: "in_safe", status: "paid", currency: "usd", amount_paid: 1000,
+    parent: { subscription_details: { subscription: id } },
+    lines: { data: [{ amount: 1000, quantity: 1, period: { end }, pricing: { price_details: { price: price.id } } }] },
+  };
+  return { sub, checkout, invoice, item, end };
+}
+
+// Run serially with the other PostgreSQL tests so fixture resets cannot overlap.
+export function hostedFlows(
+  dbTest: (name: string, f: () => Promise<void>) => void, pool: () => pg.Pool, reset: () => Promise<void>,
+) {
+  function run(name: string, fn: (app: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
+    dbTest(name, async () => {
+      await reset();
+      const app = await setup(pool());
+      try { await fn(app); } finally { await app.close(); }
+    });
+  }
+
+  run("hosted Google login requires a signed active session plus current verified primary Google email", async (a) => {
+    assert.ok(accountsConfigured(env) && billingConfigured(env));
+    assert.ok(!accountsConfigured({ ...env, PUBLIC_BASE_URL: "https://other.org" }));
+    assert.ok(!billingConfigured({ ...env, RAILWAY_ENVIRONMENT: "production" }));
+    assert.ok(!billingConfigured({ ...env, STRIPE_PAYMENT_LINK_URL: "https://buy.stripe.com.example.org/test_safe" }));
+    const guest = await a.get("/alerts?q=810001");
+    const html = await guest.text();
+    assert.match(html, /Sign in for Plus/);
+    assert.match(html, /clerk\.example\.org\/npm/);
+    assert.match(html, /810001%23plan/);
+    assert.ok(!html.includes("buy.stripe.com"));
+    assert.equal((await a.get("/alerts/client.js")).status, 200);
+    assert.ok(!(await a.status()).signedIn);
+    assert.equal(await a.clerk("session.created", session, "ins_other"), 400);
+    assert.equal(await a.clerk("session.created", session, undefined, 601), 400);
+    assert.equal(await a.clerk("session.created", session, undefined, 0, true), 400);
+    assert.equal(await a.clerk("session.created", session), 200);
+    assert.ok(!(await a.status()).signedIn);
+    assert.equal(await a.clerk("user.created", user), 200);
+    assert.deepEqual(await a.status(), { signedIn: true, paid: false });
+    for (const override of [
+      { azp: "https://wrong.example.org" }, { sid: "other" }, { sub: "other" }, { exp: a.now - 60 },
+      { iss: "https://other.example.org" }, { sts: "pending" }, { act: { sub: user.id } },
+    ]) assert.ok(!(await a.status(await a.cookie(override))).signedIn);
+    assert.ok(!(await a.status("__session=invalid")).signedIn);
+    const verify = verifyRecipient(env, pool());
+    assert.ok(await verify(user.id, email));
+    assert.ok(!await verify(user.id, "other@example.org"));
+    assert.equal(await a.clerk("user.updated", { ...user, updated_at: user.updated_at + 100, external_accounts: [] }), 200);
+    assert.equal(await a.clerk("user.created", user), 200);
+    assert.ok(!(await a.status()).signedIn);
+    assert.ok(!await verify(user.id, email));
+    assert.equal(await a.clerk("user.updated", { ...user, updated_at: user.updated_at + 200 }), 200);
+    assert.ok((await a.status()).signedIn);
+    assert.equal((await a.post("/alerts/logout")).status, 200);
+    assert.equal(await a.clerk("session.created", session), 200);
+    assert.ok(!(await a.status()).signedIn);
+    assert.ok(await verify(user.id, email));
+    assert.equal(await a.clerk("user.deleted", { id: user.id }), 200);
+    assert.equal(await a.clerk("user.created", user), 200);
+    assert.ok(!await verify(user.id, email));
+  });
+
+  run("hosted checkout binds an opaque reference and replays never duplicate access or billing", async (a) => {
+    await a.login();
+    assert.equal((await a.post("/alerts/upgrade", {}, "https://other.example.org")).status, 403);
+    const redirect = await a.get("/alerts?notice=returned&session_id=untrusted");
+    assert.equal(redirect.status, 303);
+    assert.equal(redirect.headers.get("location"), "/alerts?notice=returned#plan");
+    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Checking your payment/);
+    const upgrade = async () => new URL((await a.post("/alerts/upgrade")).headers.get("location")!);
+    const [url, retry] = await Promise.all([upgrade(), upgrade()]);
+    assert.equal(url.href, retry.href);
+    assert.equal(url.origin, "https://buy.stripe.com");
+    assert.equal(url.searchParams.get("locked_prefilled_email"), email);
+    const reference = url.searchParams.get("client_reference_id")!;
+    assert.match(reference, /^[a-f0-9]{64}$/);
+    const { sub, checkout, invoice, end } = payment(a.now);
+    const completed = { ...checkout, client_reference_id: reference };
+    const kind = "checkout.session.completed";
+    assert.equal(await a.stripe(kind, completed, { live: true }), 400);
+    assert.equal(await a.stripe(kind, completed, { tamper: true }), 400);
+    assert.equal(await a.stripe(kind, { ...completed, payment_link: "plink_other" }), 200);
+    assert.equal(await a.stripe("invoice.paid", invoice), 200);
+    assert.equal(await a.stripe("customer.subscription.created", sub), 200);
+    assert.ok(!(await a.status()).paid);
+    assert.equal(await a.stripe(kind, completed, { id: "evt_checkout" }), 200);
+    assert.equal(await a.stripe(kind, completed, { id: "evt_checkout" }), 200);
+    assert.ok((await a.status()).paid);
+    assert.equal((await pool().query("SELECT 1 FROM plus_events")).rowCount, 3);
+    assert.equal((await upgrade()).origin, "https://billing.stripe.com");
+    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Plus is active/);
+    for (let n = 1; n <= 6; n++) {
+      const r = await a.post("/alerts/add", { number: "81000" + n });
+      assert.equal(r.headers.get("location"), "/alerts?notice=" + (n <= 5 ? "added" : "full"));
+    }
+    assert.equal(await a.stripe("customer.subscription.updated", { ...sub, cancel_at: end, cancel_at_period_end: true }, { time: 4 }), 200);
+    assert.match(await (await a.get("/alerts")).text(), /Plus ends on/);
+    assert.ok((await a.status()).paid);
+    await a.stripe("customer.subscription.deleted", sub, { time: 8 });
+    await a.stripe("customer.subscription.updated", sub, { time: 6 });
+    await a.stripe("invoice.paid", invoice, { time: 10 });
+    assert.ok(!(await a.status()).paid);
+    assert.match(await (await a.get("/alerts")).text(), /Paused/);
+  });
+
+  run("subscription updates alone cannot renew Plus and dispute or full refund stops the affected payment", async (a) => {
+    await a.login();
+    const { sub, item, invoice, end, checkout } = payment(a.now);
+    await a.stripe("customer.subscription.created", sub);
+    await a.stripe("checkout.session.completed", checkout);
+    assert.ok((await a.status()).paid); // Claim a direct, unreferenced link via the verified Google email.
+    await a.stripe("invoice.paid", invoice);
+    const next = end + 30 * 86400;
+    const renewed = { ...sub, items: { data: [{ ...item, current_period_start: end, current_period_end: next }] } };
+    await a.stripe("customer.subscription.updated", renewed, { time: 1 });
+    const until = async () => (await pool().query("SELECT extract(epoch FROM paid_until)::int AS stop FROM subscribers")).rows[0].stop;
+    assert.equal(await until(), end);
+    const nextInvoice = { ...invoice, id: "in_second", lines: { data: [{ ...invoice.lines.data[0], period: { end: next } }] } };
+    await a.stripe("invoice.payment_failed", { ...nextInvoice, amount_paid: 0, status: "open" });
+    assert.equal(await until(), end);
+    await a.stripe("invoice.paid", nextInvoice);
+    assert.equal(await until(), next);
+    const intent = { payment_intent: "pi_second" };
+    await a.stripe("charge.dispute.created", { ...intent, id: "dp_one", status: "needs_response" });
+    await a.stripe("invoice_payment.paid", { invoice: "in_second", payment: intent });
+    assert.equal(await until(), end);
+    await a.stripe("charge.dispute.closed", { ...intent, id: "dp_one", status: "won" });
+    assert.equal(await until(), next);
+    await a.stripe("charge.refunded", { ...intent, refunded: true });
+    assert.equal(await until(), end);
+    await a.stripe("charge.refunded", { payment_intent: "pi_first", refunded: true });
+    await a.stripe("invoice_payment.paid", { invoice: "in_safe", payment: { payment_intent: "pi_first" } });
+    assert.ok(!(await a.status()).paid);
+    assert.match(await (await a.get("/alerts")).text(), /Check your payment status/);
+  });
+}

@@ -1,4 +1,4 @@
-import { accountsConfigured } from "./config.js";
+import { accountsConfigured, hostedBilling } from "./config.js";
 import { layout } from "./html.js";
 
 const contact = '<a href="mailto:support@blankpapers.co">support@blankpapers.co</a>';
@@ -11,7 +11,7 @@ const pages = {
     intro: "You can search Texas daycare records without an account. We use your verified Google email when you choose to follow a daycare.",
     sections: [
       ["Public records and visits", "We keep current and historical Texas licensing records, including published provider details and findings. Our hosting provider, Railway, processes requests to run the site. Request logs may include your IP address, search terms and visited URLs. We use request data for troubleshooting and abuse prevention."],
-      ["Accounts and email", "Google and Clerk handle sign-in. Clerk uses cookies to manage your session. We store your Clerk ID, email address, followed daycares, alert preferences and delivery history. We check your verified address with Clerk before sending alerts through Resend. Messages include daycare names and details of new findings."],
+      ["Accounts and email", "Google and Clerk handle sign-in. Clerk uses cookies to manage your session. We store your Clerk ID, email address, followed daycares, alert preferences and delivery history. Before sending alerts through Resend, we check your address against the latest verification information received from Clerk. Messages include daycare names and details of new findings."],
       ["Payments", "Stripe processes payment details and manages subscriptions. We share your email and account identifier with Stripe and store billing identifiers and subscription status. Enter card details only on Stripe’s checkout or billing page."],
       ["Your choices", `Removing a daycare stops future alerts for that record. Unsubscribing clears your list. These actions leave your account and any Plus subscription in place. We retain account and delivery records to operate the service and resolve issues. To request access, a correction or deletion, email ${contact}. We may verify your identity and keep records needed for billing, dispute resolution or legal obligations.`],
     ],
@@ -54,6 +54,7 @@ export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
       <h1>${title}</h1>
       <p class="alert-lead">${intro}</p>
       ${path === "/support" && accountsConfigured(env) ? '<a class="clerk-login" href="/alerts">My alerts</a>' : ""}
+      ${path === "/support" && hostedBilling(env) ? `<p>Can’t sign in? <a href="${env.STRIPE_PORTAL_URL}">Manage or cancel Plus with Stripe</a> using your billing email.</p>` : ""}
       ${sections.map(([heading, copy]) => `<section><h2>${heading}</h2><p>${copy}</p></section>`).join("")}
     </main>`,
   });

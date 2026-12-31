@@ -1,7 +1,7 @@
 import googleProfile from "../../google-profile.js";
 import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
-import { accountsConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
+import { accountsConfigured, billingConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
 import { escapeHtml, layout, subscribeForm } from "./html.js";
 import {
@@ -168,7 +168,7 @@ export function renderHome(opts: {
           <button type="submit">Search</button>
         </div>
       </form>
-      ${accountsConfigured(opts.env) ? `<a class="alert-callout" href="/alerts">Get free email alerts for one daycare</a>` : ""}
+      ${accountsConfigured(opts.env) ? `<div class="alert-links"><a class="alert-callout" href="/alerts">Get free email alerts for one daycare</a>${billingConfigured(opts.env || process.env) ? '<a class="alert-callout" href="/alerts#plan">Plus for five · $10/month</a>' : ""}</div>` : ""}
     </section>
     ${
       err ||

@@ -1,3 +1,4 @@
+import { hostedFlows } from "./hostedFlows.js";
 import { accountFor } from "../src/clerk.js";
 import type { AddressInfo } from "node:net";
 import { createApp } from "../src/web.js";
@@ -1116,3 +1117,6 @@ dbTest("email-only Plus follows signed Stripe state, retries verification and un
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+// These share this suite’s disposable database and run serially.
+hostedFlows(dbTest, db, resetAlertData);

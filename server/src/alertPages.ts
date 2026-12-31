@@ -7,6 +7,9 @@ export type Account = {
   email: string;
   paid: boolean;
   customer: boolean;
+  paid_until?: Date | null;
+  billing_open?: boolean;
+  cancelling?: boolean;
   delivery: "sms" | "email" | "both" | "paused";
   verifying: boolean;
   phone: string | null;
@@ -28,7 +31,7 @@ const messages: Record<string, string> = {
   sms: "Phone verified. Updates will go to your phone.",
   email: "Updates will go to your email.",
   both: "You’ll get both email and text alerts.",
-  returned: "Checking your subscription. Refresh this page if your plan hasn’t updated yet.",
+  activated: "Plus is active. You can now follow up to five daycares.",
   failed: "We couldn’t complete that request. Please try again later.",
 };
 function banner(code: string, env: NodeJS.ProcessEnv) {
@@ -43,26 +46,53 @@ function form(action: string, label: string, fields = "", quiet = false, daycare
   return `<form method="post" action="/alerts/${action}">${fields}<button${quiet ? ' class="quiet"' : ""}${name}>${label}</button></form>`;
 }
 
-export function signInPage(env: NodeJS.ProcessEnv, q: string) {
+export function signingOutPage(env: NodeJS.ProcessEnv) {
+  return layout({
+    title: "Signing out | HowSafe", env, alertsPage: true,
+    body: `<main class="wrap alert-hub" data-signing-out>
+      <h1>Signing out</h1>
+      <p data-session-status role="status">Closing your session…</p>
+      <p><a href="/">Return to the directory</a></p>
+    </main>`,
+  });
+}
+
+export function signInPage(env: NodeJS.ProcessEnv, q: string, returned = false) {
   const portal = new URL(env.CLERK_SIGN_IN_URL!);
   const destination = new URL("/alerts", env.PUBLIC_BASE_URL!);
   if (q) destination.searchParams.set("q", q);
-  portal.searchParams.set("redirect_url", destination.toString());
+  if (returned) destination.searchParams.set("notice", "returned");
+  function login(plus: boolean) {
+    destination.hash = plus ? "plan" : "";
+    portal.searchParams.set("redirect_url", destination.toString());
+    return esc(portal.toString());
+  }
+  const plus = billingConfigured(env);
   return layout({
     title: "Daycare violation alerts | HowSafe",
     env,
     alertsPage: true,
-    body: `<main class="wrap alert-hub">
+    body: `<main class="wrap alert-hub" data-signed-out>
       <h1>Daycare violation alerts</h1>
-      <p class="alert-lead">${smsConfigured(env) ? "Choose email, text messages or both for new violations at your daycare." : "When Texas reports a new violation at your daycare, we’ll send the details to your verified Google email."}</p>
-      <section class="alert-panel signup">
-        <h2>Follow one daycare free</h2>
-        <p>${q ? "After signing in, select Follow next to your daycare." : "Sign in and choose a Texas daycare."} No credit card needed.</p>
-        <a class="clerk-login" href="${esc(portal.toString())}">Continue with Google</a>
-        <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. See how we use your data in our <a href="/privacy">privacy policy</a>.</p>
-      </section>
-      ${billingConfigured(env) ? '<section class="alert-panel"><h2>SafeDaycares Plus</h2><p>Add four more daycares for five total. The $10/month subscription renews until you cancel.</p></section>' : ""}
-      <p class="alert-note">We check Texas records for new violations every 15 minutes and update the full directory daily.</p>
+      <p class="alert-lead">${smsConfigured(env) ? "Choose email, text messages or both for new violations at your daycare." : "When Texas reports a new violation at a daycare you follow, we’ll send the details to your verified Google email."}</p>
+      <p class="alert-banner" data-session-status role="status" hidden></p>
+      <div hidden data-switch-account>${form("logout", "Sign out", "", true)}</div>
+      ${returned ? '<p class="alert-banner">Sign in with the Google email you used at checkout to check your subscription.</p>' : ""}
+      <div class="plan-options">
+        <section class="alert-panel signup">
+          <h2>Follow one daycare free</h2>
+          <p>${q ? "After signing in, select Follow next to your daycare." : "Sign in and choose a Texas daycare."} No credit card needed.</p>
+          <a class="clerk-login" href="${login(false)}">Continue with Google</a>
+        </section>
+        ${plus ? `<section class="alert-panel" id="plan">
+          <h2>SafeDaycares Plus</h2>
+          <p>Add four more daycares for five total. <strong>$10/month</strong> until you cancel. Sign in first, then pay with Stripe.</p>
+          <a class="clerk-login" href="${login(true)}">Sign in for Plus</a>
+        </section>` : ""}
+      </div>
+      <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. See how we use your data in our <a href="/privacy">privacy policy</a>.</p>
+      <p class="alert-note">We check Texas records every 15 minutes. Alerts cover new findings after you follow a daycare.</p>
+      <p class="alert-note"><a href="/support">Sign-in and billing help</a></p>
     </main>`,
   });
 }
@@ -129,7 +159,8 @@ export function dashboard(opts: {
   const billing = billingConfigured(env);
   const active = Math.min(saved.length, max);
   const full = saved.length >= max;
-  const canUpgrade = billing && !account.paid;
+  const pending = billing && notice === "returned" && !account.paid;
+  const canUpgrade = billing && !account.paid && !account.billing_open && !pending;
 
   function row(r: Saved & Partial<Pick<FacilityRow, "address_line" | "location_address">>, index?: number) {
     const selected = index !== undefined;
@@ -195,16 +226,25 @@ export function dashboard(opts: {
     ${saved.length > FREE ? "<small>The first daycare stays free. If Plus ends, the others pause. Remove the first to move the next one into your free spot.</small>" : ""}
   </section>`
     : "";
+  const end = account.paid_until?.toLocaleDateString("en-US", {
+    year: "numeric", month: "long", day: "numeric", timeZone: "America/Chicago",
+  });
+  const paidCopy = account.cancelling
+    ? `Plus ends ${end ? "on " + end : "at the end of your paid period"}. Your first daycare stays free.`
+    : `Follow up to five daycares. Renews at $10/month${end ? " on " + end : ""} until you cancel.`;
+  let planDetails = `<p>Check your payment status in Stripe before starting a new subscription.</p>`;
+  if (account.paid) planDetails = `<p>${paidCopy}</p>`;
+  else if (pending) planDetails = `<p role="status" data-checking-payment>Checking your payment with Stripe. This page will update automatically.</p>`;
+  else if (canUpgrade) planDetails = `<p>Add four more daycares for $10/month. Renews monthly until you cancel in Stripe. <a href="/terms">Cancellation and refund terms</a></p>
+    ${form("upgrade", "Upgrade with Stripe")}
+    <small>Use ${esc(account.email)} at checkout. You’ll review the subscription before paying.</small>`;
   const plan = billing
     ? `<section class="alert-panel" id="plan">
-    <h2>SafeDaycares Plus</h2>
-    ${
-      canUpgrade
-        ? `<p>Add four more daycares for $10/month. Renews monthly until you cancel in Stripe. <a href="/terms">Cancellation and refund terms</a></p>${form("upgrade", "Upgrade with Stripe", "", true)}`
-        : "<p>Follow up to five daycares for $10/month.</p>"
-    }
+    <h2>SafeDaycares Plus${account.paid && !account.cancelling ? " · Active" : ""}</h2>
+    ${planDetails}
     ${account.customer ? form("billing", account.paid ? "Manage billing or cancel Plus" : "Manage billing", "", true) : ""}
-    ${account.paid ? '<small>Removing daycares or stopping emails won’t cancel your subscription. <a href="/support">Billing help</a></small>' : ""}
+    ${account.paid ? "<small>Removing daycares or stopping emails won’t cancel your subscription.</small>" : ""}
+    ${!canUpgrade ? '<p><a href="/support">Billing help</a></p>' : ""}
   </section>`
     : "";
   const history = updates.length
@@ -224,12 +264,13 @@ export function dashboard(opts: {
     alertsPage: true,
     body: `<main class="wrap alert-hub">
       <div class="alert-title"><h1>My daycare alerts</h1>${form("logout", "Sign out", "", true)}</div>
-      ${banner(notice === "returned" && account.paid ? "" : notice, env)}
+      ${banner(notice === "returned" && account.paid ? "activated" : notice === "activated" ? "" : notice, env)}
       ${delivery(account, env)}
       ${!saved.length && !account.paid ? "<p>Follow one daycare free.</p>" : ""}
+      ${pending || notice === "returned" ? plan : ""}
       ${following}
       ${search}
-      ${plan}
+      ${notice === "returned" ? "" : plan}
       ${history}
     </main>`,
   });
