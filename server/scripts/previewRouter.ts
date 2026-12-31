@@ -153,7 +153,7 @@ export function previewRouter(
     if (req.path === "/alerts") {
       if (!s.signedIn)
         return send(
-          signInPage(env, q).replace(
+          signInPage(env, q, false, find(q)?.facility).replace(
             /href="https:\/\/preview\.invalid\/google[^"]*"/g,
             () => `href="/demo/google${esc(suffix)}"`,
           ),

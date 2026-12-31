@@ -39,15 +39,6 @@
   outline: 2px solid white;
   outline-offset: -5px;
 }
-.directory .alert-callout {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin: 0;
-  padding: 6px 0;
-  font-size: 0.94rem;
-  color: var(--grade-a);
-}
 
 .directory .result-meta {
   padding: 0;

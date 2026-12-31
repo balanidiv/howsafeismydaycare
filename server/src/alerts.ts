@@ -9,6 +9,8 @@ import { sha256Hex, tokenSecret, unsubscribeToken } from "./hash.js";
 
 export { digestEventLabel };
 
+const DIGEST_SIZE = 80;
+
 export type SendEmail = (msg: {
   idempotencyKey: string;
   from: string;
@@ -70,21 +72,6 @@ export async function remainingDigestToday(
   return Math.max(0, Math.min(digestCap - digest, totalCap - all));
 }
 
-async function ensureUnsubscribeHash(
-  db: pg.Pool | pg.PoolClient,
-  subscriberId: number,
-  env: NodeJS.ProcessEnv,
-): Promise<string> {
-  const raw = unsubscribeToken(subscriberId, tokenSecret(env));
-  const hash = sha256Hex(raw);
-  await db.query(
-    `UPDATE subscribers SET unsubscribe_token_hash = $2
-     WHERE id = $1 AND (unsubscribe_token_hash IS NULL OR unsubscribe_token_hash <> $2)`,
-    [subscriberId, hash],
-  );
-  return raw;
-}
-
 function unsubscribeHeaders(base: string, rawToken: string): Record<string, string> {
   const url = `${base}/unsubscribe?token=${encodeURIComponent(rawToken)}`;
   return {
@@ -99,7 +86,7 @@ export async function unsubscribeByToken(token: string, db: pg.Pool = getPool())
   try {
     await client.query("BEGIN");
     const res = await client.query(
-      `UPDATE subscribers SET unsubscribed_at = now(), delivery='email', verification_sid=NULL,
+      `UPDATE subscribers SET unsubscribed_at = now(), pending_email_ids=NULL, delivery='email', verification_sid=NULL,
         pending_phone=NULL,verify_until=NULL WHERE unsubscribe_token_hash = $1 RETURNING id`,
       [hash],
     );
@@ -186,7 +173,7 @@ export async function sendAlertDigest(opts: {
     // Recheck delivery preferences close to dispatch in case a parent opted out mid-run.
     const sub = (
       await db.query(
-        `SELECT id,clerk_user_id,email,delivery,phone,paid_until>now() AS paid
+        `SELECT id,clerk_user_id,email,delivery,phone,unsubscribe_version,pending_email_ids,paid_until>now() AS paid
       FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL AND delivery<>'paused'`,
         [owner.id],
       )
@@ -194,17 +181,21 @@ export async function sendAlertDigest(opts: {
     if (!sub || (sub.delivery !== "both" && sub.delivery !== owner.channel)) continue;
     const byText = owner.channel === "sms";
     const watermark = byText ? "sms_last_event_id" : "last_event_id";
-    const events = await db.query(
-      `SELECT e.id, e.event_type, e.operation_number, e.operation_id, e.payload, ss.id AS subscription_id, f.operation_name
+    const { rows } = await db.query(
+      `SELECT e.id, e.event_type, e.operation_number, e.operation_id, e.payload, ss.id AS subscription_id, f.operation_name,
+              e.id = ANY($3::bigint[]) AS retry
        FROM (SELECT * FROM subscriptions WHERE subscriber_id=$1 ORDER BY id LIMIT $2) ss
        JOIN diff_events e ON e.operation_number = ss.operation_number
        LEFT JOIN facilities f ON f.operation_number=ss.operation_number
        WHERE e.alertable = true AND e.event_type='new_violation' AND e.id > ss.${watermark}
-       ORDER BY e.id
-       LIMIT 80`,
-      [sub.id, sub.paid ? PLUS : FREE],
+       ORDER BY retry DESC, e.id
+       LIMIT $4`,
+      [sub.id, sub.paid ? PLUS : FREE, byText ? [] : (sub.pending_email_ids ?? []), DIGEST_SIZE + 1],
     );
-    if (!events.rowCount) continue;
+    if (!rows.length) continue;
+    // Finish the previous batch before including later publications. An old
+    // batch can never restore a removed follow or a paused Plus daycare.
+    const events = rows[0].retry ? rows.filter((row) => row.retry) : rows.slice(0, DIGEST_SIZE);
 
     if (byText ? !sms || textSlots <= 0 : slots <= 0) {
       queued += 1;
@@ -220,13 +211,11 @@ export async function sendAlertDigest(opts: {
       failed++;
       continue;
     }
-    const rawUnsub = await ensureUnsubscribeHash(db, sub.id, env);
-    const unsubUrl = `${base}/unsubscribe?token=${encodeURIComponent(rawUnsub)}`;
     try {
       if (byText) {
-        const first = events.rows[0];
+        const first = events[0];
         const name = String(first.operation_name || "#" + first.operation_number).slice(0, 42);
-        const more = events.rows.length > 1 ? ` (+${events.rows.length - 1} more)` : "";
+        const more = events.length > 1 ? ` (+${events.length - 1} more)` : "";
         const label = digestEventLabel(first.event_type, first.payload);
         await sms!(
           sub.phone,
@@ -235,12 +224,28 @@ export async function sendAlertDigest(opts: {
         textSlots--;
       } else {
         // Reuse the same request key if Resend accepted the email before our database commit failed.
-        const eventIds = events.rows.map((e) => String(e.id));
+        const eventIds = events.map((e) => String(e.id));
+        const rawUnsub = unsubscribeToken(sub.id, tokenSecret(env), sub.unsubscribe_version);
+        const unsubUrl = `${base}/unsubscribe?token=${encodeURIComponent(rawUnsub)}`;
+        // Verification can involve a network request. Recheck opt-in, address
+        // and current plan before saving the attempt. Never hold a lock over HTTP.
+        const prepared = await db.query(
+          `UPDATE subscribers SET unsubscribe_token_hash=$2, pending_email_ids=$3
+           WHERE id=$1 AND email=$4 AND unsubscribe_version=$5
+             AND unsubscribed_at IS NULL AND delivery IN ('email','both')
+             AND $6::bigint[] <@ ARRAY(
+               SELECT id FROM subscriptions WHERE subscriber_id=$1 ORDER BY id
+               LIMIT CASE WHEN subscribers.paid_until>now() THEN $7::int ELSE $8::int END
+             )`,
+          [sub.id, sha256Hex(rawUnsub), eventIds, sub.email, sub.unsubscribe_version,
+            events.map((e) => e.subscription_id), PLUS, FREE],
+        );
+        if (!prepared.rowCount) continue;
         await send({
           idempotencyKey: "tx-violations/" + sha256Hex(JSON.stringify([sub.id, sub.email, eventIds])),
           from,
           to: sub.email,
-          ...renderViolationEmail(events.rows, {
+          ...renderViolationEmail(events, {
             recordHref: (number) => `${base}/tx/${encodeURIComponent(number)}`,
             manageHref: `${base}/alerts`,
             unsubscribeHref: unsubUrl,
@@ -250,12 +255,16 @@ export async function sendAlertDigest(opts: {
         slots--;
       }
       const maxBySub = new Map<number, number>();
-      for (const ev of events.rows) {
+      for (const ev of events) {
         const sid = Number(ev.subscription_id);
         const id = Number(ev.id);
         maxBySub.set(sid, Math.max(maxBySub.get(sid) || 0, id));
       }
       await transaction(db, async (client) => {
+        if (!byText) {
+          await client.query("UPDATE subscribers SET pending_email_ids=NULL WHERE id=$1 AND unsubscribe_version=$2",
+            [sub.id, sub.unsubscribe_version]);
+        }
         for (const [sid, maxId] of maxBySub) {
           await client.query(
             `UPDATE subscriptions SET
@@ -276,6 +285,7 @@ export async function sendAlertDigest(opts: {
         ]);
       });
       sent += 1;
+      if (rows.length > events.length) queued += 1;
     } catch (err) {
       if (byText && (err as { code?: number })?.code === 21610) await stopTexts(db, sub.phone);
       console.error("digest send failed", byText ? "sms" : "email");

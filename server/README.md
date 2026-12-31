@@ -87,7 +87,7 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
 | `PORT` | no | Default `3000` |
 | `SODA_DELAY_MS` | no | Default `1000` (robots crawl-delay) |
-| `TOKEN_SECRET` | required if alerts are on | HMAC secret for stable unsubscribe tokens. Required at startup when `RESEND_API_KEY` and `ALERTS_FROM` are set; no `DATABASE_URL` fallback |
+| `TOKEN_SECRET` | required if alerts are on | HMAC secret for unsubscribe links scoped to the current enrollment. Required at startup when `RESEND_API_KEY` and `ALERTS_FROM` are set; no `DATABASE_URL` fallback |
 
 Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv `--city=AUSTIN --limit=25 --no-alerts`.
 

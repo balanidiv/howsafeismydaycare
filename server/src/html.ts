@@ -3,7 +3,6 @@ import {
   accountsConfigured,
   clerkFrontend,
   hostedAccounts,
-  billingConfigured,
   smsConfigured,
   publicBaseUrl,
 } from "./config.js";
@@ -126,8 +125,7 @@ export function subscribeForm(
     return `<p class="muted">Alerts are unavailable because this facility is no longer in Texas records.</p>`;
   }
   if (!accountsConfigured(env)) return alertsComingSoon();
-  const config = env ?? process.env;
-  return `<p>Get ${smsConfigured(config) ? "email or text alerts" : "an email"} when Texas reports a new violation here.</p>
-    <a class="clerk-login" href="/alerts?q=${encodeURIComponent(operationNumber)}">Set up alerts for this daycare</a>
-    <small>Follow one daycare free.${billingConfigured(config) ? " Add four more for $10/month." : ""}</small>`;
+  const channel = smsConfigured(env ?? process.env) ? "email or text" : "email";
+  return `<a class="clerk-login" href="/alerts?q=${encodeURIComponent(operationNumber)}">Get ${channel} alerts for new violations</a>
+    <small>One daycare free</small>`;
 }

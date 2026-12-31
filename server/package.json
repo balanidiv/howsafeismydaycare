@@ -13,6 +13,7 @@
     "migrate": "node dist/migrate.js",
     "test": "tsx --test test/*.test.ts scripts/preview.test.ts",
     "smoke": "tsx src/smoke.ts",
+    "check:alerts": "tsx scripts/checkAlerts.ts",
     "dev": "tsx src/web.ts",
     "dev:refresh": "tsx src/refresh.ts",
     "build:map": "tsc -p map/tsconfig.json && node map/build.mjs",

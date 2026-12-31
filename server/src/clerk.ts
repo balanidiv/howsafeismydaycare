@@ -100,7 +100,11 @@ export async function accountFor(db: pg.Pool, identity: Identity): Promise<Accou
   try {
     const linked = await db.query<Account>(
       `INSERT INTO subscribers (clerk_user_id,email,confirmed_at)
-      VALUES ($1,$2,now()) ON CONFLICT (clerk_user_id) DO UPDATE SET email=EXCLUDED.email
+      VALUES ($1,$2,now()) ON CONFLICT (clerk_user_id) DO UPDATE SET
+        email=EXCLUDED.email,
+        unsubscribe_version=subscribers.unsubscribe_version + (subscribers.email <> EXCLUDED.email)::int,
+        unsubscribe_token_hash=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.unsubscribe_token_hash END,
+        pending_email_ids=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.pending_email_ids END
       RETURNING ${fields}`,
       [userId, email],
     );

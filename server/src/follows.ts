@@ -35,6 +35,11 @@ export async function follow(c: pg.PoolClient, id: string, number: string): Prom
     SELECT $1, $2, COALESCE(max(id),0), COALESCE(max(id),0) FROM diff_events`,
     [id, number],
   );
-  await c.query("UPDATE subscribers SET unsubscribed_at=NULL WHERE id=$1", [id]);
+  // Only a fresh opt-in invalidates old messages. Adding a second center should not.
+  await c.query(
+    `UPDATE subscribers SET unsubscribed_at=NULL, unsubscribe_token_hash=NULL,
+      unsubscribe_version=unsubscribe_version+1 WHERE id=$1 AND unsubscribed_at IS NOT NULL`,
+    [id],
+  );
   return "added";
 }

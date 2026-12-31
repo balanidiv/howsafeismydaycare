@@ -25,7 +25,7 @@ import {
 } from "./sms.js";
 import { follow, transaction } from "./follows.js";
 import { accountFor, clerkProvider, type AuthProvider } from "./clerk.js";
-import { searchFacilities } from "./queries.js";
+import { getFacilityByNumber, searchFacilities } from "./queries.js";
 import { signInPage, dashboard, signingOutPage } from "./alertPages.js";
 import { applyClerkEvent, hostedClerkProvider, signedClerkEvent } from "./clerkEvents.js";
 import { claimDirectPurchase, hostedBillingLink, storePlusEvent } from "./hostedBilling.js";
@@ -180,9 +180,11 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         return;
       }
       const notice = String(req.query.notice || "");
+      const q = String(req.query.q || "").trim().slice(0, 150);
       const identity = await auth.identity(req);
       if (!identity) {
-        res.send(signInPage(env, String(req.query.q || "").slice(0, 150), notice === "returned"));
+        const daycare = hosted && /^\d+(?:-\s*\d+)?$/.test(q) ? await getFacilityByNumber(db(), q) : null;
+        res.send(signInPage(env, q, notice === "returned", daycare?.removed_from_source ? null : daycare));
         return;
       }
       const account = await currentAccount(identity);
@@ -197,13 +199,10 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
           );
         return;
       }
-      const q = String(req.query.q || "")
-        .trim()
-        .slice(0, 150);
       const page = /^[1-9]\d{0,5}$/.test(String(req.query.page)) ? Number(req.query.page) : 1;
       const saved = (
         await db().query(
-          `SELECT s.operation_number,f.operation_name,f.city
+          `SELECT s.operation_number,f.operation_name,f.city,f.address_line,f.location_address
       FROM subscriptions s LEFT JOIN facilities f ON f.operation_number=s.operation_number
       WHERE subscriber_id=$1 ORDER BY s.id`,
           [account.id],
@@ -264,7 +263,9 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       }
       const identity = await auth.identity(req);
       if (!identity) {
-        res.redirect(303, "/alerts");
+        // Keep the selection if a session expired. Never replay the mutation.
+        const selection = action === "add" && typeof req.body?.number === "string" ? req.body.number.slice(0, 150) : "";
+        res.redirect(303, selection ? "/alerts?" + new URLSearchParams({ q: selection }) : "/alerts");
         return;
       }
       const account = await currentAccount(identity);

@@ -93,7 +93,10 @@
 .record-score small { display: block; color: var(--muted); font-size: .9rem; font-weight: 400; }
 .provider-record .alert-panel { margin: 10px 0 0; }
 .provider-record .alerts-soon { padding: 0; border: 0; background: none; }
-.provider-record .clerk-login { margin-top: 14px; }
+@media (min-width: 34rem) {
+  .provider-record .alert-panel { display: flex; align-items: center; gap: 16px; }
+  .provider-record .alert-panel small { margin: 0; }
+}
 .record-finding, .activity-row {
   border-top: 1px solid var(--hair);
   margin-top: 14px;

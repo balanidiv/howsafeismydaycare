@@ -14,7 +14,14 @@ export type Account = {
   verifying: boolean;
   phone: string | null;
 };
-export type Saved = { operation_number: string; operation_name: string | null; city: string | null };
+export type Saved = Pick<FacilityRow, "operation_number" | "operation_name" | "city">
+  & Partial<Pick<FacilityRow, "address_line" | "location_address">>;
+
+function address(r: Saved) {
+  if (r.location_address) return r.location_address;
+  return r.address_line ? [r.address_line, r.city].filter(Boolean).join(", ")
+    : [r.city, `Operation #${r.operation_number}`].filter(Boolean).join(" · ");
+}
 export type Update = { name: string; number: string; label: string; date: string };
 
 const messages: Record<string, string> = {
@@ -57,7 +64,7 @@ export function signingOutPage(env: NodeJS.ProcessEnv) {
   });
 }
 
-export function signInPage(env: NodeJS.ProcessEnv, q: string, returned = false) {
+export function signInPage(env: NodeJS.ProcessEnv, q: string, returned = false, daycare?: Saved | null) {
   const portal = new URL(env.CLERK_SIGN_IN_URL!);
   const destination = new URL("/alerts", env.PUBLIC_BASE_URL!);
   if (q) destination.searchParams.set("q", q);
@@ -74,25 +81,20 @@ export function signInPage(env: NodeJS.ProcessEnv, q: string, returned = false) 
     alertsPage: true,
     body: `<main class="wrap alert-hub" data-signed-out>
       <h1>Daycare violation alerts</h1>
-      <p class="alert-lead">${smsConfigured(env) ? "Choose email, text messages or both for new violations at your daycare." : "When Texas reports a new violation at a daycare you follow, we’ll send the details to your verified Google email."}</p>
+      ${daycare ? `<p class="chosen-daycare"><a href="/tx/${encodeURIComponent(daycare.operation_number)}">${esc(daycare.operation_name || "Daycare #" + daycare.operation_number)}</a><br>${esc(address(daycare))}</p>` : ""}
+      <p class="alert-lead">${smsConfigured(env) ? "Get new violations by email, text message or both." : "New violations go to your verified Google email."} We check Texas records every 15 minutes.</p>
       <p class="alert-banner" data-session-status role="status" hidden></p>
       <div hidden data-switch-account>${form("logout", "Sign out", "", true)}</div>
-      ${returned ? '<p class="alert-banner">Sign in with the Google email you used at checkout to check your subscription.</p>' : ""}
-      <div class="plan-options">
-        <section class="alert-panel signup">
-          <h2>Follow one daycare free</h2>
-          <p>${q ? "After signing in, select Follow next to your daycare." : "Sign in and choose a Texas daycare."} No credit card needed.</p>
-          <a class="clerk-login" href="${login(false)}">Continue with Google</a>
-        </section>
-        ${plus ? `<section class="alert-panel" id="plan">
-          <h2>SafeDaycares Plus</h2>
-          <p>Add four more daycares for five total. <strong>$10/month</strong> until you cancel. Sign in first, then pay with Stripe.</p>
-          <a class="clerk-login" href="${login(true)}">Sign in for Plus</a>
-        </section>` : ""}
+      ${returned ? '<p class="alert-banner">Sign in with the Google account you used at checkout to check your subscription.</p>' : ""}
+      <div class="alert-panel signup">
+        <dl>
+          <div><dt>1 daycare</dt><dd>Free</dd></div>
+          ${plus ? '<div id="plan"><dt>Up to 5 daycares</dt><dd>$10/month</dd></div>' : ""}
+        </dl>
+        ${plus ? '<p class="alert-note">The paid plan renews monthly until canceled.</p>' : ""}
+        <a class="clerk-login" href="${login(returned)}"${plus && !returned ? ` data-plan-href="${login(true)}"` : ""}>Continue with Google</a>
       </div>
-      <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. See how we use your data in our <a href="/privacy">privacy policy</a>.</p>
-      <p class="alert-note">We check Texas records every 15 minutes. Alerts cover new findings after you follow a daycare.</p>
-      <p class="alert-note"><a href="/support">Sign-in and billing help</a></p>
+      <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. <a href="/privacy">Privacy policy</a></p>
     </main>`,
   });
 }
@@ -162,7 +164,7 @@ export function dashboard(opts: {
   const pending = billing && notice === "returned" && !account.paid;
   const canUpgrade = billing && !account.paid && !account.billing_open && !pending;
 
-  function row(r: Saved & Partial<Pick<FacilityRow, "address_line" | "location_address">>, index?: number) {
+  function row(r: Saved, index?: number) {
     const selected = index !== undefined;
     const number = r.operation_number;
     const name = r.operation_name || `Daycare #${number}`;
@@ -179,9 +181,8 @@ export function dashboard(opts: {
       selected && saved.length > FREE
         ? `<span>${paused ? "Paused" : index === 0 ? "Free spot" : "Plus"}</span>`
         : "";
-    const address = r.location_address || [r.address_line, r.city].filter(Boolean).join(", ");
     return `<li><div><a href="/tx/${encodeURIComponent(number)}">${esc(name)}</a>
-      <small><span>${esc(address || "Texas")}</span><span>Operation #${esc(number)}</span>${status}</small></div>
+      <small><span>${esc(address(r))}</span>${status}</small></div>
       ${action}</li>`;
   }
 
@@ -193,15 +194,23 @@ export function dashboard(opts: {
   const needsRoom =
     full &&
     results.slice(0, 10).some((r) => !saved.some((item) => item.operation_number === r.operation_number));
-  const search = `<section class="alert-panel" id="find">
-    <h2>${saved.length ? "Find another daycare" : "Find your first daycare"}</h2>
-    <form class="alert-search" action="/alerts#find" role="search">
-      <label>Daycare name, Texas city, ZIP code or operation number<input name="q" type="search" value="${esc(q)}" maxlength="150" required></label>
+  // A record link already identifies a daycare. Keep its name and action together.
+  const exact = page === 1 && results.length === 1 && results[0].operation_number === q;
+  const alreadySaved = exact && saved.some((r) => r.operation_number === q);
+  const chosen = exact && !alreadySaved;
+  let searchHeading = saved.length ? "Find another daycare" : "Find a daycare";
+  if (chosen) searchHeading = "Selected daycare";
+  if (!saved.length && !account.paid) searchHeading = "Follow one daycare free";
+  const searchForm = `<form class="alert-search" action="/alerts#find" role="search">
+      <label>Daycare name, city, ZIP or operation number<input name="q" type="search" value="${esc(exact ? "" : q)}" maxlength="150" required></label>
       <button>Search</button>
-    </form>
+    </form>`;
+  const search = `<section class="alert-panel" id="find">
+    <h2>${searchHeading}</h2>
+    ${chosen ? "" : searchForm}
     ${q && needsRoom ? `<p>All spots are in use. <a href="#following">Remove a daycare</a>${canUpgrade ? ' or <a href="#plan">upgrade to Plus</a>' : ""} to follow another.</p>` : ""}
     ${
-      q
+      q && !alreadySaved
         ? results.length
           ? `<ul>${results
               .slice(0, 10)
@@ -210,6 +219,7 @@ export function dashboard(opts: {
           : empty
         : ""
     }
+    ${chosen ? `<details><summary>Find a different daycare</summary>${searchForm}</details>` : ""}
     ${
       q && (page > 1 || results.length > 10)
         ? `<nav class="alert-title" aria-label="Search pages">
@@ -223,7 +233,7 @@ export function dashboard(opts: {
     ? `<section class="alert-panel" id="following">
     <div class="alert-title"><h2>Daycares you follow</h2><span>${active} of ${max} ${max === 1 ? "spot" : "spots"} used</span></div>
     <ul>${saved.map((r, i) => row(r, i)).join("")}</ul>
-    ${saved.length > FREE ? "<small>The first daycare stays free. If Plus ends, the others pause. Remove the first to move the next one into your free spot.</small>" : ""}
+    ${saved.length > FREE ? "<small>If Plus ends, only the first daycare stays active. Remove it to move the next one into the free spot.</small>" : ""}
   </section>`
     : "";
   const end = account.paid_until?.toLocaleString("en-US", {
@@ -239,7 +249,7 @@ export function dashboard(opts: {
     <p><a href="/alerts?notice=returned#plan">Check payment again</a></p>`;
   else if (canUpgrade) planDetails = `<p>Add four more daycares for $10/month. Renews monthly until you cancel in Stripe. <a href="/terms">Cancellation and refund terms</a></p>
     ${form("upgrade", "Upgrade with Stripe")}
-    <small>Use ${esc(account.email)} at checkout. You’ll review the subscription before paying.</small>`;
+    <small>Use ${esc(account.email)} at checkout.</small>`;
   const plan = billing
     ? `<section class="alert-panel" id="plan">
     <h2>SafeDaycares Plus${account.paid && !account.cancelling ? " · Active" : ""}</h2>
@@ -268,7 +278,6 @@ export function dashboard(opts: {
       <div class="alert-title"><h1>My daycare alerts</h1>${form("logout", "Sign out", "", true)}</div>
       ${banner(notice === "returned" && account.paid ? "activated" : notice === "activated" ? "" : notice, env)}
       ${delivery(account, env)}
-      ${!saved.length && !account.paid ? "<p>Follow one daycare free.</p>" : ""}
       ${notice === "returned" ? plan : ""}
       ${following}
       ${search}

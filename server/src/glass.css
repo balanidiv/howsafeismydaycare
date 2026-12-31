@@ -88,7 +88,6 @@ body:has(.directory) { background: linear-gradient(#d7ede6, #fafbf7 391px) no-re
   box-shadow: inset 0 1px 1px #ffffff45, inset 0 -2px 3px #03180c24, 0 2px 4px #14392e12;
 }
 .directory .search-pill button { padding-inline: 26px; }
-.directory .alert-callout { margin-top: 4px; text-underline-offset: 3px; }
 .directory .result-meta strong { letter-spacing: -.025em; }
 .directory .card .learn { text-decoration: none; gap: 10px; }
 .directory .card .learn::before {

@@ -14,6 +14,14 @@
       status.textContent = message;
     }
   }
+  // Keep bookmarked Plus links pointed at billing without a second sign-in button.
+  const login = document.querySelector("[data-plan-href]");
+  if (login) {
+    const regular = login.href;
+    const syncLogin = () => { login.href = location.hash === "#plan" ? login.dataset.planHref : regular; };
+    syncLogin();
+    window.addEventListener("hashchange", syncLogin);
+  }
   const clerk = window.Clerk;
   try {
     await clerk.load();

@@ -30,7 +30,7 @@ const session = {
   id: "sess_example", user_id: user.id, status: "active", expire_at: Date.now() + 3600000, user: null,
 };
 
-async function setup(db: pg.Pool) {
+export async function setupHosted(db: pg.Pool) {
   await db.query("TRUNCATE plus_events,clerk_sessions,clerk_identities");
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const keys = createLocalJWKSet({ keys: [{ ...await exportJWK(publicKey), kid: "local", alg: "RS256" }] });
@@ -80,7 +80,7 @@ async function setup(db: pg.Pool) {
   }
   async function status(c = signed) { return (await (await get("/alerts/session", c)).json()); }
   const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
-  return { cookie, get, post, clerk, stripe, login, status, close, now };
+  return { cookie, get, post, clerk, stripe, login, status, close, now, env, email };
 }
 
 function payment(now: number) {
@@ -109,10 +109,10 @@ function payment(now: number) {
 export function hostedFlows(
   dbTest: (name: string, f: () => Promise<void>) => void, pool: () => pg.Pool, reset: () => Promise<void>,
 ) {
-  function run(name: string, fn: (app: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
+  function run(name: string, fn: (app: Awaited<ReturnType<typeof setupHosted>>) => Promise<void>) {
     dbTest(name, async () => {
       await reset();
-      const app = await setup(pool());
+      const app = await setupHosted(pool());
       try { await fn(app); } finally { await app.close(); }
     });
   }
@@ -169,7 +169,11 @@ export function hostedFlows(
     assert.ok(!billingConfigured({ ...env, STRIPE_PAYMENT_LINK_URL: "https://buy.stripe.com.example.org/test_safe" }));
     const guest = await a.get("/alerts?q=810001");
     const html = await guest.text();
-    assert.match(html, /Sign in for Plus/);
+    assert.equal(html.match(/>Continue with Google<\/a>/g)?.length, 1);
+    assert.match(html, /data-plan-href=/);
+    assert.match(html, /class="chosen-daycare"/);
+    assert.match(html, /1 daycare<\/dt><dd>Free/);
+    assert.match(html, /Up to 5 daycares<\/dt><dd>\$10\/month/);
     assert.match(html, /clerk\.example\.org\/npm/);
     assert.match(html, /810001%23plan/);
     assert.ok(!html.includes("buy.stripe.com"));

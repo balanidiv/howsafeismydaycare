@@ -46,14 +46,17 @@ The return URL only requests a status check. Verified events control access. Rep
 
 Run `node dist/refresh.js --scheduled` on the separate worker every 15 minutes. Leave city and row limits unset. A changed Texas publication triggers an import. The first check after 11 UTC refreshes daily. The initial successful import creates a baseline. Following starts with future changes. Unchanged polls retry pending sends.
 
-Use a verified sender under `alerts.safedaycares.com`. The separate `support@safedaycares.com` reply address forwards through Cloudflare to the operator. Keep the sending subdomain's DNS records intact when changing mail routing. Check failures, unsubscribes and queued mail. The app caps transactional email at 100 per UTC day. The provider's monthly budget is shared. Acceptance by the provider does not prove inbox delivery.
+The worker sends from a verified address under `alerts.safedaycares.com`. Cloudflare routes replies sent to `support@safedaycares.com`. Changing that inbox does not require rotating the sending key or changing the Google login. Google maintains its own OAuth support contact. Keep the sending subdomain’s DNS records intact.
+
+The worker saves up to 80 finding IDs per pending email and retries that group before later findings. [Resend deduplicates the same request for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys). Check the provider log before replaying an older uncertain send. The app caps transactional email at 100 per UTC day. An unsubscribe clears follows. Opting back in or changing the verified address invalidates older unsubscribe links.
 
 ## Verify a release
 
 1. Run `node test/grade.test.js` at the repository root. Run `npm ci`, `npm run build` and `npm test` in `server/`. Set `TEST_DATABASE_URL` only to a **disposable PostgreSQL database**. The tests clear fixture tables.
 2. Use a separate sandbox database and provider credentials. Test a decline, successful purchase, fifth and sixth follows, renewal failure, replayed events, cancellation and a refund. Verify the first daycare stays active after access ends. Check unsubscribe and sign-out independently.
 3. Verify `/privacy`, `/terms`, `/support`, the Google return, and the amount and email on the live Stripe form. Keep test cards out of live mode.
-4. Check `/health`, `/ready` and `/ready/alerts`. The last returns 503 if account settings, worker settings, a poll within 45 minutes, a fresh import or successful delivery checks are missing. It reports the latest check only. An idle worker cannot verify provider credentials, DNS or a real inbox.
+4. In `server/`, run `npm run check:alerts` for production or `npm run check:alerts -- https://staging.example.org` for a hosted staging site. It only reads public pages and exits nonzero on failure. It checks the database, snapshot, worker, queue, signed-out state and Google return link. It does not sign in or send email.
+5. Check the scheduled worker after deployment. `/ready/alerts` reports the most recent check and returns 503 on stale data, a missing poll for 45 minutes, failed sends or queued mail. An idle worker cannot verify credentials. For an authorized provider simulation use [Resend test addresses](https://resend.com/docs/dashboard/emails/send-test-emails) and fictional data. A simulated delivery does not prove inbox placement or support forwarding.
 
 ## Other deployments
 

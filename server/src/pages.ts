@@ -1,7 +1,7 @@
 import googleProfile from "../../google-profile.js";
 import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
-import { accountsConfigured, billingConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
+import { HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
 import { escapeHtml, layout, subscribeForm } from "./html.js";
 import {
@@ -174,7 +174,7 @@ export function renderHome(opts: {
           <button type="button" aria-label="Show United States">↺</button>
         </div>
         <div class="map-panel" hidden></div>
-        <div class="map-caption" role="status">Use the search below to find a Texas daycare.</div>
+        <div class="map-caption" role="status"></div>
       </section><script defer src="/directory-map.js"></script>` : ""}
 
       <form class="search" role="search" method="get" action="/">
@@ -185,7 +185,6 @@ export function renderHome(opts: {
           <button type="submit">Search</button>
         </div>
       </form>
-      ${accountsConfigured(opts.env) ? `<div class="alert-links"><a class="alert-callout" href="/alerts">Get free email alerts for one daycare</a>${billingConfigured(opts.env || process.env) ? '<a class="alert-callout" href="/alerts#plan">Plus for five · $10/month</a>' : ""}</div>` : ""}
     </section>
     ${
       err ||
@@ -408,7 +407,7 @@ export function renderFacilityPage(opts: {
         </details>
         <a href="/about">How we grade daycares</a>
       </section>
-      <section class="alert-panel"><h2>Email alerts</h2>${alertsHtml}</section>
+      <section class="alert-panel" aria-label="Violation alerts">${alertsHtml}</section>
       <section class="record-section">
         <h2>Findings</h2>
         ${missingFinding ? '<p>An activity reports a violation, but its finding details are missing. Check the official file.</p>' : ""}

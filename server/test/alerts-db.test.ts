@@ -1,4 +1,4 @@
-import { hostedFlows } from "./hostedFlows.js";
+import { hostedFlows, setupHosted } from "./hostedFlows.js";
 import { accountFor } from "../src/clerk.js";
 import type { AddressInfo } from "node:net";
 import { createApp } from "../src/web.js";
@@ -17,7 +17,7 @@ import { sendAlertDigest, unsubscribeByToken } from "../src/alerts.js";
 import { resetPool } from "../src/db.js";
 import { sha256Hex, unsubscribeToken } from "../src/hash.js";
 import { migrate } from "../src/migrate.js";
-import { REFRESH_LOCK } from "../src/config.js";
+import { REFRESH_LOCK, SUPPORT_EMAIL } from "../src/config.js";
 import { refreshTexas } from "../src/refresh.js";
 
 const fixtures = JSON.parse(
@@ -946,7 +946,8 @@ dbTest(
       const { signInPage } = await import("../src/alertPages.js");
       const html = signInPage({ ...env, ENABLE_SMS: "false" }, "810001");
       assert.match(html, /verified Google email/);
-      assert.match(html, /four more daycares for five total/);
+      assert.match(html, /Up to 5 daycares<\/dt><dd>\$10\/month/);
+      assert.match(html, /renews monthly until canceled/);
       assert.doesNotMatch(html, forbidden);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -977,13 +978,65 @@ dbTest(
         },
       });
     assert.equal((await send()).failed, 1);
-    assert.equal((await send()).sent, 1);
+    // A second publication can arrive before the next attempt.
     await event("810001", "send-2");
-    assert.equal((await send()).sent, 1);
+    assert.deepEqual(await send(), { sent: 1, queued: 1, failed: 0 });
+    assert.deepEqual(await send(), { sent: 1, queued: 0, failed: 0 });
     assert.equal(keys[0], keys[1]);
     assert.notEqual(keys[0], keys[2]);
   },
 );
+
+dbTest("removing a follow during verification prevents the prepared email", async () => {
+  await resetAlertData();
+  const { id } = (await accountFor(db(), { userId: "user_remove", email: "remove@example.org" }))!;
+  await transaction(db(), (c) => follow(c, id, "810001"));
+  await event("810001", "pending-removal");
+  let attempts = 0;
+  const result = await sendAlertDigest({
+    db: db(), env: alertEnv,
+    verify: async () => {
+      await db().query("DELETE FROM subscriptions WHERE subscriber_id=$1", [id]);
+      return true;
+    },
+    sendEmail: async () => { attempts++; },
+  });
+  assert.equal(attempts, 0);
+  assert.deepEqual(result, { sent: 0, queued: 0, failed: 0 });
+});
+
+dbTest("an old unsubscribe link cannot clear new follows or a different verified mailbox", async () => {
+  await resetAlertData();
+  const userId = "user_rejoin";
+  const account = (await accountFor(db(), { userId, email: "before@example.org" }))!;
+  const join = () => transaction(db(), (c) => follow(c, account.id, "810001"));
+  async function link(key: string) {
+    await event("810001", key);
+    let token = "";
+    const result = await sendAlertDigest({
+      db: db(), env: alertEnv, verify: async () => true,
+      sendEmail: async (message) => {
+        token = new URL(message.headers!["List-Unsubscribe"].slice(1, -1)).searchParams.get("token")!;
+      },
+    });
+    assert.equal(result.sent, 1);
+    assert.ok(token);
+    return token;
+  }
+  await join();
+  const first = await link("first");
+  assert.ok((await unsubscribeByToken(first, db())).ok);
+  await join();
+  assert.equal((await unsubscribeByToken(first, db())).ok, false);
+  const second = await link("second");
+  assert.notEqual(second, first);
+  assert.equal(await link("same-enrollment"), second);
+  await accountFor(db(), { userId, email: "after@example.org" });
+  assert.equal((await unsubscribeByToken(second, db())).ok, false);
+  const latest = await link("new-mailbox");
+  assert.notEqual(latest, second);
+  assert.ok((await unsubscribeByToken(latest, db())).ok);
+});
 
 dbTest("renumbered Texas snapshots preserve links and only new findings trigger alerts", async () => {
   await db().query(
@@ -1120,3 +1173,88 @@ dbTest("email-only Plus follows signed Stripe state, retries verification and un
 
 // These share this suite’s disposable database and run serially.
 hostedFlows(dbTest, db, resetAlertData);
+
+dbTest("a signed Google follow gets only new Texas violations, including a retry after sign-out", async () => {
+  await resetAlertData();
+  await db().query(`DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities`);
+  const app = await setupHosted(db());
+  const originalEnv = process.env;
+  const originalFetch = globalThis.fetch;
+  const attempts: { key: string; body: { to: string[]; reply_to: string; html: string; headers: Record<string,string> } }[] = [];
+  const operations = fixtures.page1.map((row: object) => ({
+    ...row, operation_type: "Licensed Center", address_line: "51 Test Street",
+  }));
+  const violations = [...fixtures.violations];
+  const tick = () => refreshTexas({
+    scheduled: true, delayMs: 0, retries: 0, readRevision: async () => violations.length,
+    fetchImpl: sodaFetch({ operations, deficiencies: violations }),
+  });
+  const count = async () => (await db().query("SELECT * FROM subscriptions")).rowCount;
+  const health = async () => (await app.get("/ready/alerts")).json();
+  try {
+    // Exercise the shipped HTTP adapter and worker. Only the local server is reachable.
+    process.env = { ...app.env, DATABASE_URL: TEST_URL };
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).startsWith("http://127.0.0.1:")) return originalFetch(url, opts);
+      assert.equal(String(url), "https://api.resend.com/emails");
+      assert.equal(opts?.method, "POST");
+      const headers = new Headers(opts.headers);
+      attempts.push({ key: headers.get("Idempotency-Key")!, body: JSON.parse(String(opts.body)) });
+      return new Response("{}", { status: attempts.length === 1 ? 503 : 200 });
+    };
+    assert.equal((await tick()).alerts?.sent, 0);
+    const guest = await app.post("/alerts/add", { number: "100" });
+    assert.equal(guest.headers.get("location"), "/alerts?q=100");
+    assert.match(await (await app.get("/alerts?q=100")).text(), /Alpha Care/);
+    await app.login();
+    assert.deepEqual(await app.status(), { signedIn: true, paid: false });
+    const selection = await (await app.get("/alerts?q=100")).text();
+    assert.match(selection, /51 Test Street/);
+    assert.match(selection, /action="\/alerts\/add"/);
+    assert.equal(await count(), 0, "sign-in alone must never follow a daycare");
+    const follow = await app.post("/alerts/add", { number: "100", q: "100" });
+    const dashboard = await (await app.get(follow.headers.get("location")!)).text();
+    assert.equal(dashboard.match(/>Alpha Care<\/a>/g)?.length, 1);
+    assert.match(dashboard, /51 Test Street/);
+    assert.equal(await count(), 1);
+    await app.post("/alerts/logout");
+    assert.equal((await app.status()).signedIn, false);
+    assert.equal((await tick()).alerts?.sent, 0, "no historical alerts");
+    violations.push({ ...violations[0], non_compliance_id: "new-after-follow",
+      standard_number_description: "Published standard", narrative: "Private narrative" });
+    assert.equal((await tick()).alerts?.failed, 1);
+    assert.equal((await health()).checks.delivery, false);
+    const retry = await tick();
+    assert.equal(retry.reason, "unchanged");
+    assert.equal(retry.alerts?.sent, 1);
+    assert.equal((await health()).ready, true);
+    assert.equal((await tick()).alerts?.sent, 0);
+    assert.equal(attempts.length, 2);
+    assert.ok(attempts[0].key);
+    assert.deepEqual(attempts[1], attempts[0]);
+    const { body } = attempts[1];
+    assert.deepEqual(body.to, [app.email]);
+    assert.equal(body.reply_to, SUPPORT_EMAIL);
+    assert.match(body.html, /Published standard/);
+    assert.doesNotMatch(body.html, /Private narrative|746\.3707|746\.4505/);
+    assert.ok(body.html.includes(app.env.PUBLIC_BASE_URL + "/tx/100"));
+    assert.equal(body.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+    const url = new URL(body.headers["List-Unsubscribe"].slice(1, -1));
+    assert.equal(url.origin, app.env.PUBLIC_BASE_URL);
+    assert.equal(url.pathname, "/unsubscribe");
+    assert.ok(url.searchParams.get("token") && body.html.includes(url.href));
+    const path = url.pathname + url.search;
+    await app.get(path);
+    assert.equal(await count(), 1, "link previews must not unsubscribe");
+    const stop = await app.post(path, { "List-Unsubscribe": "One-Click" });
+    assert.match(await stop.text(), /Unsubscribed/);
+    assert.equal(await count(), 0);
+    violations.push({ ...violations[0], non_compliance_id: "new-after-unsubscribe" });
+    assert.equal((await tick()).alerts?.sent, 0);
+    assert.equal(attempts.length, 2);
+  } finally {
+    process.env = originalEnv;
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});

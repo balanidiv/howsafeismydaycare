@@ -180,7 +180,7 @@ export function mountMap(pins: MapPin[], prefix = "") {
       " daycares mapped" +
       (areaPins
         ? " · Dashed pins mark ZIP or city areas."
-        : " · Scroll or pinch to zoom.")
+        : "")
     : "No locations available. Search below.";
   if (missing.length) {
     const list = document.createElement("button");
