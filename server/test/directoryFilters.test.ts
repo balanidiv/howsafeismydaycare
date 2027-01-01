@@ -126,6 +126,31 @@ test("unscored providers have their own filter and never surface as a C", () => 
   assert.equal(filterDirectory([{ ...sample[0], googleListing: undefined }], { grade: "A" }, () => null).length, 0);
 });
 
+test("simultaneous cold searches share a grade read and can retry after a database error", async () => {
+  const profile = { operation_id: "12345", revision: "today" };
+  let attempts = 0;
+  const db = { query: async (sql: string) => {
+    if (sql.includes("FROM inspections")) {
+      attempts++;
+      if (attempts === 1) throw new Error("temporary read error");
+      return { rows: [] };
+    }
+    if (sql.includes("FROM violations")) return { rows: [] };
+    assert.match(sql, /FROM facilities/);
+    return { rows: [profile] };
+  } } as unknown as pg.Pool;
+  const search = directorySearch();
+  const read = () => search(db, directoryQuery({ grade: "none" }), 0, 41);
+  const first = await Promise.allSettled([read(), read(), read()]);
+  assert.ok(first.every(r => r.status === "rejected"));
+  assert.equal(attempts, 1);
+  const recovered = await Promise.all([read(), read(), read()]);
+  assert.ok(recovered.every(r => r.matches.length === 1));
+  assert.equal(attempts, 2);
+  assert.equal((await read()).matches.length, 1);
+  assert.equal(attempts, 2);
+});
+
 test("SQL search filters before pagination and refreshes changed grades", {
   skip: !process.env.TEST_DATABASE_URL,
 }, async () => {

@@ -8,6 +8,7 @@ import { searchFacilities, searchProfiles, type FacilityRow, type SearchProfile 
 type Request = ReturnType<typeof directoryQuery>;
 type Candidate = { facility: SearchProfile; miles?: number; precision?: MapPin["precision"] };
 type Grade = { key: string; revision?: string; until: number };
+type GradeCache = { grades: Map<string, Grade>; pending: Map<string, Promise<void>> };
 type Match = { facility: FacilityRow; miles?: number; precision?: MapPin["precision"] };
 type Results = { matches: Match[]; error?: string };
 
@@ -27,13 +28,17 @@ async function lookupGrades(db: pg.Pool, profiles: SearchProfile[], now: number,
   for (const profile of profiles) {
     const { visits, findings } = byId.get(profile.operation_id)!;
     const key = gradeKey(gradeFacility(profile, visits, findings, now).grade);
-    grades.set(profile.operation_id, { key, revision: profile.revision, until: now + 300_000 });
+    // Texas publishes calendar dates. Recheck on the next UTC day even if
+    // no new import has arrived, so a visit ages out of the 730-day window.
+    const until = (Math.floor(now / 86400000) + 1) * 86400000;
+    grades.set(profile.operation_id, { key, revision: profile.revision, until });
   }
 }
 
 // Filter grades before paging. Look ahead in batches so a first-page search
 // for an A does not load the histories of all 14,000+ Texas providers.
-async function gradePage(db: pg.Pool, rows: Candidate[], filter: string, offset: number, limit: number, grades: Map<string, Grade>) {
+async function gradePage(db: pg.Pool, rows: Candidate[], filter: string, offset: number, limit: number, cache: GradeCache) {
+  const { grades, pending } = cache;
   const now = Date.now();
   const matches: Candidate[] = [];
   const batch = 200;
@@ -44,7 +49,17 @@ async function gradePage(db: pg.Pool, rows: Candidate[], filter: string, offset:
       const cached = grades.get(f.operation_id);
       return !cached || cached.revision !== f.revision || cached.until <= now;
     });
-    if (missing.length) await lookupGrades(db, missing, now, grades);
+    if (missing.length) {
+      // The same statewide first page can be requested before its first
+      // query completes. Share the read, and never retain a failed promise.
+      const batchKey = JSON.stringify(missing.map(f => [f.operation_id, f.revision]));
+      let work = pending.get(batchKey);
+      if (!work) {
+        work = lookupGrades(db, missing, now, grades).finally(() => pending.delete(batchKey));
+        pending.set(batchKey, work);
+      }
+      await work;
+    }
     for (const row of part) {
       if (grades.get(row.facility.operation_id)?.key !== filter) continue;
       if (skip > 0) skip--;
@@ -58,7 +73,7 @@ async function gradePage(db: pg.Pool, rows: Candidate[], filter: string, offset:
 export function directorySearch() {
   // Entries are keyed by a real operation ID. The full import advances
   // last_seen for every facility, invalidating cached letters immediately.
-  const grades = new Map<string, Grade>();
+  const cache: GradeCache = { grades: new Map(), pending: new Map() };
   return async (db: pg.Pool, query: Request, offset: number, limit: number): Promise<Results> => {
     const { q, city, near, grade } = query;
     if (!hasDirectoryFilters(query)) {
@@ -82,7 +97,7 @@ export function directorySearch() {
     }, center);
     if (offset >= candidates.length) return { matches: [] };
     const selected = grade
-      ? await gradePage(db, candidates, grade, offset, limit, grades)
+      ? await gradePage(db, candidates, grade, offset, limit, cache)
       : candidates.slice(offset, offset + limit);
     if (!selected.length) return { matches: [] };
     const result = await db.query<FacilityRow>(
