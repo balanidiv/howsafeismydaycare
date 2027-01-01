@@ -39,6 +39,8 @@ Existing installations may retain the signed Stripe endpoint at `/hooks/stripe` 
 
 Run `node dist/refresh.js --scheduled` on the separate worker every 15 minutes. Leave city and row limits unset. A changed Texas publication triggers an import. The first check after 11 UTC refreshes daily. The initial successful import creates a baseline. Following starts with future changes. Unchanged polls retry pending sends.
 
+Texas can renumber inspections and findings between publications. Before creating alerts, the worker matches records within each license and keeps old identifiers tied to their original operation. For otherwise identical same-day visits it uses unchanged standards to resolve the order when both snapshots agree. A large unexplained loss of matches stops the import for review.
+
 The worker sends from a verified address under `alerts.safedaycares.com`. Cloudflare routes replies sent to `support@safedaycares.com`. Changing that inbox does not require rotating the sending key or changing the Google login. Google maintains its own OAuth support contact. Keep the sending subdomain’s DNS records intact.
 
 The worker saves up to 80 finding IDs per pending email and retries that group before later findings. [Resend deduplicates the same request for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys). Check the provider log before replaying an older uncertain send. The app caps transactional email at 100 per UTC day. An unsubscribe clears follows. Opting back in or changing the verified address invalidates older unsubscribe links.

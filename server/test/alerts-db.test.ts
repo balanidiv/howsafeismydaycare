@@ -1132,6 +1132,72 @@ dbTest("renumbered Texas snapshots preserve links and only new findings trigger 
   assert.deepEqual(alerts.rows,[{source_key:"v3-second"}]);
 });
 
+dbTest("when Texas reuses both IDs, only the new daycare's follower receives an alert", async () => {
+  await resetAlertData();
+  await db().query("DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities");
+  const refresh = (pairs: [string, string][]) => {
+    const activities = pairs.map(([operation_id, key]) => ({
+      operation_id, activity_id: "a" + key, activity_type: "INSPECTION",
+      activity_date: "2026-12-01T12:00:00", violation_found: "Y",
+    }));
+    const deficiencies = activities.map(({ operation_id, activity_id }, index) => ({
+      operation_id, activity_id, non_compliance_id: "v" + pairs[index][1],
+      standard_number_description: "First aid", standard_risk_level: "Medium",
+    }));
+    return refreshTexas({ delayMs: 0, retries: 0, sendAlerts: false, fetchImpl: sodaFetch({ activities, deficiencies }) });
+  };
+  await refresh([["1", "1"]]);
+  for (const op of ["1", "2"]) {
+    const owner = await accountFor(db(), { userId: "user_" + op, email: op + "@example.org" });
+    assert.equal(await transaction(db(), c => follow(c, owner!.id, op + "00")), "added");
+  }
+  const recipients: string[] = [];
+  const send = () => sendAlertDigest({
+    db: db(), env: alertEnv, verify: async () => true, sendEmail: async message => { recipients.push(message.to); },
+  });
+  await refresh([["1", "2"], ["2", "1"]]);
+  assert.equal((await send()).sent, 1);
+  assert.deepEqual(recipients, ["2@example.org"]);
+  assert.equal((await refresh([["2", "1"], ["1", "2"]])).events, 0);
+  assert.equal((await send()).sent, 0);
+  const linked = await db().query(`SELECT v.operation_id, v.non_compliance_id, v.raw->>'source_non_compliance_id' AS source,
+    i.raw->>'source_activity_id' AS activity_source FROM violations v JOIN inspections i USING (state, operation_id, activity_id)
+    WHERE NOT v.removed_from_source AND NOT i.removed_from_source ORDER BY v.operation_id`);
+  assert.equal(linked.rowCount, 2);
+  assert.equal(linked.rows[0].non_compliance_id, "v1");
+  assert.equal(linked.rows[1].source, "v1");
+  assert.equal(linked.rows[1].activity_source, "a1");
+});
+
+dbTest("a new finding during a same-day visit reorder alerts only for the added standard", async () => {
+  await resetAlertData();
+  await db().query("DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities");
+  const refresh = (visits: [string, string[]][]) => {
+    const activities = visits.map(([activity_id]) => ({
+      operation_id: "1", activity_id, activity_type: "INSPECTION",
+      activity_date: "2026-12-01T12:00:00", violation_found: "Y",
+    }));
+    const deficiencies = visits.flatMap(([activity_id, standards]) => standards.map((standard, index) => ({
+      operation_id: "1", activity_id, non_compliance_id: activity_id + "-" + index,
+      standard_number_description: standard, standard_risk_level: "Medium",
+    })));
+    return refreshTexas({ delayMs: 0, retries: 0, sendAlerts: false, fetchImpl: sodaFetch({ activities, deficiencies }) });
+  };
+  await refresh([["a1", ["Gate"]], ["a2", ["Drill"]]]);
+  const { id } = (await accountFor(db(), { userId: "user_a", email: "a@example.org" }))!;
+  assert.equal(await transaction(db(), c => follow(c, id, "100")), "added");
+  assert.equal((await refresh([["a3", ["Drill", "First aid"]], ["a4", ["Gate"]]])).events, 1);
+  const messages: string[] = [];
+  const send = () => sendAlertDigest({
+    db: db(), env: alertEnv, verify: async () => true, sendEmail: async message => { messages.push(message.text); },
+  });
+  assert.equal((await send()).sent, 1);
+  assert.match(messages[0], /First aid/);
+  assert.doesNotMatch(messages[0], /Drill|Gate/);
+  assert.equal((await refresh([["a5", ["Gate"]], ["a6", ["Drill", "First aid"]]])).events, 0);
+  assert.equal((await send()).sent, 0);
+});
+
 dbTest("alert monitoring distinguishes failed, queued, disabled and stale checks from completed polls", async () => {
   const { recordCheck } = await import("../src/alertHealth.js");
   const env = { ...alertEnv, ENABLE_SMS: "false" };
