@@ -201,6 +201,7 @@ svg {
 .brand {
   display: flex;
   align-items: center;
+  white-space: nowrap;
   color: var(--ink);
   gap: 8px;
   font-weight: 820;
@@ -425,6 +426,12 @@ svg {
     --gutter: 20px;
   }
 }
+@media (max-width: 420px) {
+  /* Keep the sample record label and alerts link visible beside the full name. */
+  .sample + .my-alerts .bell {
+    display: none;
+  }
+}
 @media (max-width: 388px) {
   :root {
     --gutter: 16px;
@@ -450,6 +457,9 @@ svg {
   }
 }
 @media (max-width: 357px) {
+  .home:has(+ .sample) .brand {
+    font-size: 1.2rem;
+  }
   .sample {
     border: 0;
     padding: 0;

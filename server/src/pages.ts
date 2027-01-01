@@ -4,7 +4,7 @@ import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReview
 import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
 import { directorySuffix, type DirectoryQuery } from "./directoryQuery.js";
 import { rubric } from "./rubric.js";
-import { HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
+import { HHSC_SEARCH, SITE_NAME, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
 import { escapeHtml, layout, siteFooter, siteHeader, subscribeForm } from "./html.js";
 import {
@@ -202,7 +202,12 @@ export function renderHome(opts: DirectoryQuery & {
     </section>
   </main>`;
   return layout({
-    title: "How Safe Is My Daycare?",
+    jsonLd: home ? {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      name: SITE_NAME,
+      url: publicBaseUrl(opts.env) + "/",
+    } : undefined,
     body,
     env: opts.env,
     canonicalPath: "/",
@@ -402,7 +407,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
         ${googleReviews(facility, sample, listing)}
       </div>
       <a class="grade-link grade-tile ${tileCls}" href="#score">
-        <span class="sr">HowSafe grade ${noScore ? "unavailable" : grade.letter + ", " + grade.score + " out of 100"}.</span>
+        <span class="sr">${SITE_NAME} grade ${noScore ? "unavailable" : grade.letter + ", " + grade.score + " out of 100"}.</span>
         ${stamp(grade)}
         <span class="provisional">${summary} ${icon("info")}</span>
       </a>
@@ -426,7 +431,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
   </main>
   ${siteFooter({ sample, checked, record: true })}
   <div class="wrap supplements">
-    <section id="score" tabindex="-1" aria-label="HowSafe grade details">
+    <section id="score" tabindex="-1" aria-label="${SITE_NAME} grade details">
       <section class="record-score">
         <h2>${escapeHtml(gradeHeading)} <span class="record-points">${points}</span></h2>
         ${gradeSummary(driver, last)}
@@ -472,7 +477,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
     <div class="dialog-body"></div>
   </dialog>`;
   return layout({
-    title: `${facility.operation_name || "Facility"} · How Safe Is My Daycare?`,
+    title: facility.operation_name || "Facility",
     jsonLd: sample ? undefined : jsonLd,
     daycarePage: true,
     body,
@@ -533,10 +538,10 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
       </section>
     </main>
   </div>`;
-  return layout({ title: "How daycare grades work · How Safe Is My Daycare?", body, env, canonicalPath: "/about" });
+  return layout({ title: "How daycare grades work", body, env, canonicalPath: "/about" });
 }
 
 export function renderSimple(title: string, message: string): string {
   const body = `<div class="wrap"><main class="page"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/">Back to search</a></p></main></div>`;
-  return layout({ title: `${title} · How Safe Is My Daycare?`, body });
+  return layout({ title, body });
 }

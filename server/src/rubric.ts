@@ -1,4 +1,5 @@
 import type { Evidence } from "./community.js";
+import { SITE_NAME } from "./config.js";
 import { googleReviewScore, minimumReviews, type GoogleListing } from "./googleReviewScore.js";
 
 export const rubric = {
@@ -138,7 +139,7 @@ export function calculate(
       ? "Provisional grade · No scorable evidence"
       : provisional
         ? "Provisional grade"
-        : "HowSafe grade";
+        : `${SITE_NAME} grade`;
   const driver = high.length
     ? high.length + " severe violation" + (high.length === 1 ? "" : "s") + " in the last 24 months"
     : missingFinding

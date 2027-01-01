@@ -1,3 +1,5 @@
+import { SITE_NAME } from "./config.js";
+
 const iconPaths = {
   search: '<circle cx="10.3" cy="10.3" r="7.1"/><path d="m15.6 15.6 5.1 5.1"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
@@ -24,7 +26,7 @@ const housePaths = `
 export const house = `<svg class="house" viewBox="0 0 48 46" aria-hidden="true">${housePaths}</svg>`;
 export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -5 56 56" color="#1c2329">
  <rect x="-4" y="-5" width="56" height="56" rx="13" fill="#ccedff"/>${housePaths}</svg>`;
-export const wordmark = `<span class="brand">${house}HowSafe</span>`;
+export const wordmark = `<span class="brand">${house}${SITE_NAME}</span>`;
 // Construct the seal as a continuous scallop, with the type baseline on a separate arc.
 function rosette() {
   const at = (theta: number, r: number) =>
@@ -48,7 +50,7 @@ export function stamp(g: { letter: string; score: number | null }, compact = fal
    ${compact ? "" : '<defs><path id="grade-arc" d="M25 94 a65 65 0 0 1 130 0"/></defs>'}
    ${compact ? '<use href="#directory-seal" fill="var(--badge)"/>' : `<path fill="var(--badge)" d="${outline}"/>`}
    <g fill="currentColor" text-anchor="middle">
-    ${compact ? "" : '<text class="arc" dy="6"><textPath href="#grade-arc" startOffset="50%">HOWSAFE GRADE</textPath></text>'}
+    ${compact ? "" : `<text class="arc" dy="6"><textPath href="#grade-arc" startOffset="50%">${SITE_NAME.toUpperCase()}</textPath></text>`}
     <path d="${spark}" transform="translate(30 94) scale(1.15)"/><path d="${spark}" transform="translate(150 94) scale(1.15)"/>
     <text class="grade" x="90" y="${compact ? 110 : 123}">${valid && /^[ABCDF]$/.test(g.letter) ? g.letter : "–"}</text>
     <text class="points" x="90" y="${compact ? 143 : 148}">${valid ? g.score + " / 100" : "No score"}</text>

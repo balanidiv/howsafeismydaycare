@@ -1,4 +1,4 @@
-import { hhscRecordUrl, SUPPORT_EMAIL } from "./config.js";
+import { hhscRecordUrl, SITE_NAME, SUPPORT_EMAIL } from "./config.js";
 import { parentRiskWord } from "./grade.js";
 import { escapeHtml as esc } from "./html.js";
 
@@ -61,7 +61,7 @@ export function renderViolationEmail(events: Violation[], links: EmailLinks) {
     };
   });
   const text = [
-    "SafeDaycares",
+    SITE_NAME,
     intro,
     ...findings.map(({ name, label, standard, record, official }) => [
       name, label, standard, `View daycare record\n${record}`, official && `Read the official Texas record\n${official}`,
@@ -84,7 +84,7 @@ export function renderViolationEmail(events: Violation[], links: EmailLinks) {
     .join("");
   const html = `<div lang="en" style="margin:0 auto;max-width:560px;background:#fff;color:#313538;font:16px/1.5 Arial,sans-serif;overflow-wrap:anywhere">
     <div style="padding:24px 20px">
-      <p style="margin:0;color:#1c2329;font-size:18px;font-weight:700">SafeDaycares</p>
+      <p style="margin:0;color:#1c2329;font-size:18px;font-weight:700">${SITE_NAME}</p>
       <h1 style="margin:8px 0 20px;font:400 16px/1.5 Arial,sans-serif;color:#313538">${intro}</h1>
       ${items}
       <div style="border-top:1px solid #e0e3e6;color:#5c6165;font-size:14px;padding-top:16px">

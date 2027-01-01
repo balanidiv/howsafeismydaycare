@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import type pg from "pg";
 import { getPool } from "./db.js";
+import { SITE_NAME } from "./config.js";
 import {
   facilityRecord,
   licenseStatus,
@@ -76,7 +77,7 @@ export async function handleGetFacilityRecord(db: pg.Pool, operation_number: str
       corrected_date: d.corrected_date,
       date_correction_verified: d.date_correction_verified,
     })),
-    note: "HowSafe calculates this grade from stored records. It excludes live Google ratings that may appear on the daycare page. See /about for weights.",
+    note: `${SITE_NAME} calculates this grade from stored records. It excludes live Google ratings that may appear on the daycare page. See /about for weights.`,
   };
 }
 
@@ -100,7 +101,7 @@ export async function handleListRecentViolations(
 
 export function createMcpServer(deps: McpDeps): McpServer {
   const server = new McpServer(
-    { name: "howsafeismydaycare", version: "0.1.0" },
+    { name: "howsafeismydaycare", title: SITE_NAME, version: "0.1.0" },
     { instructions: "Texas HHSC child-care records. Read-only. Verify status with Texas HHSC." }
   );
 

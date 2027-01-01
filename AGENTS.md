@@ -1,4 +1,4 @@
-# HowSafe
+# Safe Daycares
 
 - Cut taglines, helper text and secondary labels. If a screen needs them to make sense, fix the layout.
 - Choose changes that improve the user, developer and agent experiences together (UX, DX and AX). Preserve working flows and test them before shipping.

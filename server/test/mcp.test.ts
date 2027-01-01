@@ -122,7 +122,7 @@ test("get_facility_record includes official URL, parent words, and our grade not
     grade: { letter: string };
   };
   assert.match(found.official_url, /operationId=95997/);
-  assert.match(found.note, /HowSafe calculates this grade/);
+  assert.match(found.note, /Safe Daycares calculates this grade/);
   assert.match(found.note, /excludes live Google ratings/);
   assert.equal(found.violations[0].parent_risk_word, "moderate");
   assert.ok(found.grade.letter);

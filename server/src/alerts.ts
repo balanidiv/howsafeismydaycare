@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { verifyRecipient } from "./clerk.js";
 import { transaction } from "./follows.js";
-import { FOLLOW_LIMIT, alertsConfigured, smsConfigured, EMAIL_DAILY_CAP, SUPPORT_EMAIL, publicBaseUrl } from "./config.js";
+import { FOLLOW_LIMIT, alertsConfigured, smsConfigured, EMAIL_DAILY_CAP, SITE_NAME, SUPPORT_EMAIL, publicBaseUrl } from "./config.js";
 import { twilioDelivery, stopTexts, type Sms } from "./sms.js";
 import { getPool } from "./db.js";
 import { digestEventLabel, renderViolationEmail } from "./violationEmail.js";
@@ -227,7 +227,7 @@ export async function sendAlertDigest(opts: {
         const label = digestEventLabel(first.event_type, first.payload);
         await sms!(
           sub.phone,
-          `HowSafe: ${name} - ${label}${more}. ${base}/alerts Reply STOP to stop, HELP for help.`,
+          `${SITE_NAME}: ${name} - ${label}${more}. ${base}/alerts Reply STOP to stop, HELP for help.`,
         );
         textSlots--;
       } else {

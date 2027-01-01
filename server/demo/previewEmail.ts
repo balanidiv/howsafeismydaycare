@@ -1,4 +1,5 @@
 import { renderViolationEmail } from "../src/violationEmail.js";
+import { SITE_NAME } from "../src/config.js";
 
 type PreviewOptions = {
   name?: string;
@@ -35,7 +36,7 @@ export function previewViolationEmail({
     payload: { standard_risk_level: risk, standard_number_description: description },
   };
   return {
-    from: "SafeDaycares <alerts@example.test>",
+    from: `${SITE_NAME} <alerts@example.test>`,
     to,
     ...renderViolationEmail([event], {
       recordHref: () => localPath(recordHref),

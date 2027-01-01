@@ -1,7 +1,7 @@
-import { icon, stars, wordmark } from "../src/daycareIcons.js";
+import { icon, stars } from "../src/daycareIcons.js";
 import { sampleReviewComparison } from "../src/daycareProfile.js";
 import { gradeFacility } from "../src/grade.js";
-import { escapeHtml as esc, layout } from "../src/html.js";
+import { escapeHtml as esc, layout, siteHeader } from "../src/html.js";
 import { rubric } from "../src/rubric.js";
 import type { Entry } from "./previewData.js";
 
@@ -53,15 +53,9 @@ export function previewReviews(record: Entry, env: NodeJS.ProcessEnv) {
       : `<p>At least three ratings are needed for Google reviews to count. ${grade.score === null ? "No score is available." : `The grade stays at <strong>${grade.letter} · ${grade.score}/100</strong>.`}</p>`;
   return layout({
     env,
-    title: "Google profile demo · HowSafe",
+    title: "Google profile demo",
     daycarePage: true,
-    body: `<header class="main-head">
-      <nav class="wrap" aria-label="Main">
-        <a class="home" href="/" aria-label="HowSafe home">${wordmark}</a>
-        <a class="sample" href="/demo">Sample record</a>
-        <a class="my-alerts" href="/alerts">${icon("bell")}My alerts</a>
-      </nav>
-    </header>
+    body: `${siteHeader(env, { sample: true })}
     <main id="content" tabindex="-1" class="wrap provider-record alert-hub review-sample">
       <a class="back-link" href="${esc(back)}">Back to daycare</a>
       <h1>Google reviews</h1>

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { applicationStyles } from "../src/paths.js";
 import { inlineDaycareStyles } from "../src/daycareAssets.js";
+import { SITE_NAME } from "../src/config.js";
 
 const out = resolve("../HowSafe-local");
 await mkdir(out, { recursive: true });
@@ -34,7 +35,7 @@ for (const [file, start] of [["HowSafe-Texas-beta", "/"], ["HowSafe-alerts", "/a
 <html lang="en"><head>
 <meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>HowSafe Texas preview</title><style>${font}</style><style id="site-styles">${withoutFont(applicationStyles())}</style>
+<title>${SITE_NAME} Texas preview</title><style>${font}</style><style id="site-styles">${withoutFont(applicationStyles())}</style>
 <style id="daycare-styles" media="not all">${ink.replace(font, "")}</style></head>
 <body data-start="${start}"><noscript>Enable JavaScript to explore this local demo.</noscript>
 <script>${js}</script></body></html>`;

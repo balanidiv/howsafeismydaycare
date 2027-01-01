@@ -1,6 +1,7 @@
 import { icon, wordmark } from "./daycareIcons.js";
 import {
   HHSC_SEARCH,
+  SITE_NAME,
   accountsConfigured,
   clerkFrontend,
   hostedAccounts,
@@ -23,7 +24,7 @@ export function siteHeader(env?: NodeJS.ProcessEnv, { sample = false, alertsPage
       : '<a class="my-alerts" href="/about">How we grade</a>';
   return `<header class="main-head">
     <nav class="wrap" aria-label="Main">
-      <a class="home" href="/" aria-label="HowSafe home">${wordmark}</a>
+      <a class="home" href="/" aria-label="${SITE_NAME} home">${wordmark}</a>
       ${sample ? '<a class="sample" href="/demo">Sample record<span class="sr">. Demo controls. No emails are sent.</span></a>' : ""}
       ${link}
     </nav>
@@ -36,7 +37,7 @@ export function siteFooter({ sample = false, checked = "", record = false } = {}
       <p>${sample ? "Texas HHSC record format · Sample data" : "Source: Texas HHSC" + (checked ? " checked " + escapeHtml(checked) : "")}</p>
       <a class="link" href="${record ? "#score" : "/about"}">How we grade</a>
     </div>
-    <p>${sample ? "Fictional record and sample data. " : ""}HowSafe grades are independent of Texas HHSC and cannot predict safety.</p>
+    <p>${sample ? "Fictional record and sample data. " : ""}${SITE_NAME} grades are independent of Texas HHSC and cannot predict safety.</p>
     <nav aria-label="Sources and help">
       ${sample ? '<a href="#state-record">All state records</a>' : `<a href="${HHSC_SEARCH}">Check license status</a>`}
       <a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
@@ -45,7 +46,7 @@ export function siteFooter({ sample = false, checked = "", record = false } = {}
 }
 
 export function layout(opts: {
-  title: string;
+  title?: string;
   description?: string;
   jsonLd?: unknown;
   body: string;
@@ -71,7 +72,9 @@ export function layout(opts: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(opts.title)}</title>
+  <title>${escapeHtml(opts.title ? `${opts.title} · ${SITE_NAME}` : SITE_NAME)}</title>
+  <meta name="application-name" content="${SITE_NAME}" />
+  <meta property="og:site_name" content="${SITE_NAME}" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content="${escapeHtml(desc)}" />
   <link rel="preload" href="/fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin />
@@ -106,7 +109,7 @@ Sitemap: ${base}/sitemap.xml
 
 export function llmsTxt(env?: NodeJS.ProcessEnv): string {
   const base = publicBaseUrl(env);
-  return `# How Safe Is My Daycare?
+  return `# ${SITE_NAME}
 
 Texas-only lookup of HHSC Child Care Regulation records: licenses, inspections, and deficiencies.
 

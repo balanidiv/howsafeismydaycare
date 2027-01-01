@@ -44,7 +44,7 @@ test("the public styles share Ink across records, the directory, accounts and th
   }
 });
 
-test("the alerts page and browser fallback use the same cached HowSafe icon", async () => {
+test("the alerts page and browser fallback use the same cached Safe Daycares icon", async () => {
   const server = await listen(createApp({}));
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -322,7 +322,7 @@ test("support and policy pages describe free alerts without offering checkout", 
       assert.match(html, /href="\/privacy"/);
       assert.match(html, /href="\/terms"/);
       assert.match(html, /href="\/support"/);
-      assert.doesNotMatch(html, /\$10|upgrade|SafeDaycares Plus|buy\.stripe\.com|renew[s ]|billing\.stripe\.com/i);
+      assert.doesNotMatch(html, /\$10|upgrade|Safe ?Daycares Plus|buy\.stripe\.com|renew[s ]|billing\.stripe\.com/i);
       if (path !== "/privacy") {
         assert.match(html, /Follow up to 5 daycares for free/);
         assert.match(html, /Unsubscribe/);

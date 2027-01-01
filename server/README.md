@@ -141,7 +141,7 @@ The default is a [Maps search link](../google-profile.js) with no Places request
 | --- | --- |
 | `GOOGLE_PLACES_API_KEY` | Restricted server credential for Places API (New). |
 | `GOOGLE_PLACES_BY_OPERATION` | JSON object with exact Texas operation numbers as keys and reviewed, bare Place IDs as values. Verify the campus independently before mapping. |
-| `GOOGLE_PLACES_USE_FOR_GRADE` | Leave unset for display only. Set to `true` only if permission includes combining ratings with the HowSafe grade. |
+| `GOOGLE_PLACES_USE_FOR_GRADE` | Leave unset for display only. Set to `true` only if permission includes combining ratings with the Safe Daycares grade. |
 
 With a key and mapping, opening a current daycare record may make one billable request. [The lookup](src/googleRatings.ts) checks ID, name, street, city and ZIP. A mismatch, a permanently closed or future Google profile, unsupported attribution, a failed response or a timeout leaves the Maps search link. Each process limits attempts to 20 per IP per minute. Set provider quotas to limit total costs.
 

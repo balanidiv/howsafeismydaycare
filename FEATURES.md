@@ -1,9 +1,9 @@
-# HowSafe features
+# Safe Daycares features
 
 ## Public directory
 
 - Search from the homepage or choose Austin, Dallas, Houston or San Antonio. The directory and daycare records share the Ink design, Allo typeface and grade seals. A record with too little evidence shows a dash in place of a grade.
-- Select the HowSafe house on the U.S. map to explore Texas. Use the zoom buttons, scroll wheel or pinch gesture to zoom. Swipe past the overview on a phone, then drag to pan once zoomed in. Select a cluster to see nearby providers. Select a daycare to see its record. Home-based care and centers without reliable site matches use ZIP or city areas. Providers without a published location remain accessible in a separate list.
+- Select the Safe Daycares house on the U.S. map to explore Texas. Use the zoom buttons, scroll wheel or pinch gesture to zoom. Swipe past the overview on a phone, then drag to pan once zoomed in. Select a cluster to see nearby providers. Select a daycare to see its record. Home-based care and centers without reliable site matches use ZIP or city areas. Providers without a published location remain accessible in a separate list.
 - Browse Texas providers without signing in. Search by daycare name, city, ZIP, operation number or ID. For two-part Texas operation numbers, enter the first number or both parts with a hyphen. Return to the same search and page. Austin is the default.
 - View licensed centers, licensed and registered homes and listed family homes. See operating status, temporary closures, location, capacity, ages, schedule, corrective and adverse actions and the link to Texas HHSC. Archived records retain the last known information.
 - The daycare page uses Allo and a clickable grade stamp. Select a date or switch to a list to see the last 730 days. Reports and assessments are labeled separately from inspections. Full history includes older activities and findings without a valid date.

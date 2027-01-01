@@ -1,3 +1,5 @@
+export const SITE_NAME = "Safe Daycares";
+
 export const DAYCARE_TYPES = [
   "Licensed Center",
   "Licensed Child-Care Home",
@@ -100,9 +102,9 @@ export function billingConfigured(env: NodeJS.ProcessEnv): boolean {
 
 // The same watchlist is available to every verified parent, regardless of billing history.
 export const FOLLOW_LIMIT = 5;
-export const CONSENT_VERSION = "v1";
+export const CONSENT_VERSION = "v2";
 export const SMS_CONSENT =
-  "I agree to receive recurring automated HowSafe daycare updates at this number when new violations appear. Frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help. Consent is optional and is not required to purchase.";
+  `I agree to receive recurring automated updates from ${SITE_NAME} at this number when new violations appear. Frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help. Consent is optional and is not required to purchase.`;
 
 // Derive the issuer only from the configured public key. Never fetch keys from a token URL.
 export function clerkFrontend(env: NodeJS.ProcessEnv): string | undefined {

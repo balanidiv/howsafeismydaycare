@@ -43,6 +43,7 @@ test("robots, llms, and sitemap urls come from PUBLIC_BASE_URL", () => {
   const robots = robotsTxt(env);
   const llms = llmsTxt(env);
   const built = buildSitemapIndex(["112236"], env);
+  assert.match(llms, /^# Safe Daycares\n/);
   assert.match(robots, /https:\/\/safedaycares\.com\/sitemap\.xml/);
   assert.match(llms, /https:\/\/safedaycares\.com\/tx\/\{operation_number\}/);
   assert.match(built.index, /https:\/\/safedaycares\.com\/sitemaps\/tx-0\.xml/);
@@ -58,6 +59,7 @@ test("GitHub Pages html stubs redirect to safedaycares.com", () => {
   const facility = readFileSync(join(root, "facility.html"), "utf8");
   const about = readFileSync(join(root, "about.html"), "utf8");
   for (const html of [index, facility, about]) {
+    assert.match(html, /Safe Daycares<\/title>/);
     assert.match(html, /location\.replace/);
     assert.match(html, /rel="canonical"/);
     assert.match(html, /<noscript>[\s\S]*http-equiv="refresh"/i);

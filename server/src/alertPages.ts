@@ -51,7 +51,7 @@ function form(action: string, label: string, fields = "", quiet = false, daycare
 
 export function signingOutPage(env: NodeJS.ProcessEnv) {
   return layout({
-    title: "Signing out | HowSafe", env, alertsPage: true,
+    title: "Signing out", env, alertsPage: true,
     body: `<main class="wrap alert-hub" data-signing-out>
       <h1>Signing out</h1>
       <p data-session-status role="status">Closing your session…</p>
@@ -66,7 +66,7 @@ export function signInPage(env: NodeJS.ProcessEnv, q: string, daycare?: Saved | 
   if (q) destination.searchParams.set("q", q);
   portal.searchParams.set("redirect_url", destination.toString());
   return layout({
-    title: "Free daycare violation alerts | HowSafe",
+    title: "Free daycare violation alerts",
     description: `Follow up to ${FOLLOW_LIMIT} Texas daycares for free. Get email alerts when Texas publishes new violations.`,
     env,
     alertsPage: true,
@@ -235,7 +235,7 @@ export function dashboard(opts: {
   </section>`
     : "";
   return layout({
-    title: "My daycare alerts | HowSafe",
+    title: "My daycare alerts",
     env,
     alertsPage: true,
     body: `<main class="wrap alert-hub">

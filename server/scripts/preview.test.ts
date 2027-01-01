@@ -2,6 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fresh, previewRouter } from "./previewRouter.js";
 
+test("Safe Daycares is consistent across page titles, navigation, grading and alerts", () => {
+  const state = fresh();
+  for (const path of ["/", "/tx/900001", "/alerts", "/terms", "/privacy", "/support", "/about"]) {
+    const result = previewRouter(state, { method: "GET", path, args: {} });
+    assert.ok("html" in result);
+    const { html } = result;
+    assert.match(html, /<title>(?:[^<]+ · )?Safe Daycares<\/title>/);
+    assert.match(html, /property="og:site_name" content="Safe Daycares"/);
+    assert.match(html, /aria-label="Safe Daycares home"/);
+    assert.match(html, /<\/svg>Safe Daycares<\/span>/);
+    assert.match(html, /Safe Daycares grades are independent/);
+    if (path === "/") assert.match(html, /"@type":"WebSite","name":"Safe Daycares"/);
+    if (path === "/tx/900001") {
+      assert.match(html, />SAFE DAYCARES<\/textPath>/);
+      assert.match(html, /aria-label="Safe Daycares grade details"/);
+    }
+  }
+});
+
 test("preview pages use isolated local sign-in and escaped search", () => {
   const state = fresh();
   for (const [path, q, expected] of [

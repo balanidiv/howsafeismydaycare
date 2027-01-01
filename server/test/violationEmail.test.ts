@@ -23,6 +23,9 @@ test("preview uses the delivery template with fictional, escaped details and loc
     },
   };
   const { subject, html, text } = preview;
+  assert.equal(preview.from, "Safe Daycares <alerts@example.test>");
+  assert.match(text, /^Safe Daycares\n\n/);
+  assert.match(html, />Safe Daycares<\/p>/);
   assert.deepEqual({ subject, html, text }, renderViolationEmail([event], links));
   assert.ok(text.includes(name) && text.includes(description));
   assert.doesNotMatch(text, /Sensitive narrative|<a href|&amp;|&lt;|https?:|token=/);

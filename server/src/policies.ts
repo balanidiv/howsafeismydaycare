@@ -1,4 +1,4 @@
-import { accountsConfigured, FOLLOW_LIMIT, SUPPORT_EMAIL } from "./config.js";
+import { accountsConfigured, FOLLOW_LIMIT, SITE_NAME, SUPPORT_EMAIL } from "./config.js";
 import { layout } from "./html.js";
 
 const contact = `<a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>`;
@@ -20,9 +20,9 @@ const pages = {
   },
   "/terms": {
     title: "Terms of service",
-    intro: "HowSafe helps adults research Texas child care. By using the directory or signing up for alerts, you agree to these terms.",
+    intro: `${SITE_NAME} helps adults research Texas child care. By using the directory or signing up for alerts, you agree to these terms.`,
     sections: [
-      ["Using the directory", 'HowSafe is independent of Texas HHSC. Grades summarize available evidence and cannot predict safety. Records may be incomplete, delayed or corrected. Check the official state record and contact the provider before making a decision. <a href="/about">How we grade</a>'],
+      ["Using the directory", `${SITE_NAME} is independent of Texas HHSC. Grades summarize available evidence and cannot predict safety. Records may be incomplete, delayed or corrected. Check the official state record and contact the provider before making a decision. <a href="/about">How we grade</a>`],
       ["Free email alerts", `${freeAlerts} Use your own verified Google account. State publication schedules, service interruptions and delivery limits may delay alerts. Do not rely on alerts for emergencies or immediate safety decisions.`],
       ["Stop emails", stop],
       ["Past charges", `If you have a question about an earlier charge, email ${contact} with your account email and the charge date. We review refund requests case by case and honor all refund rights under applicable law.`],
@@ -48,12 +48,12 @@ export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
   const maps = env.GOOGLE_PLACES_API_KEY && env.GOOGLE_PLACES_BY_OPERATION;
   const mapsNote = path === "/privacy"
     ? 'For matched locations, our server uses a public place ID to request the business name, address, overall rating, review count and attribution from Google. We send no account information and request no reviewer profiles or comments. Google processes visits to its own links under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.'
-    : 'Use of Google Maps content is subject to the <a href="https://policies.google.com/terms">Google Terms of Service</a>, the <a href="https://www.google.com/help/terms_maps/">Google Maps Additional Terms</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. The grade breakdown shows when the overall Google Maps rating contributes to a HowSafe grade.';
+    : `Use of Google Maps content is subject to the <a href="https://policies.google.com/terms">Google Terms of Service</a>, the <a href="https://www.google.com/help/terms_maps/">Google Maps Additional Terms</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. The grade breakdown shows when the overall Google Maps rating contributes to a ${SITE_NAME} grade.`;
   return layout({
     env,
     canonicalPath: path,
-    title: title + " | HowSafe",
-    description: title + " for the HowSafe Texas directory and free violation alerts.",
+    title,
+    description: `${title} for the ${SITE_NAME} Texas directory and free violation alerts.`,
     body: `<main class="wrap alert-hub policy">
       <h1>${title}</h1>
       <p class="alert-lead">${intro}</p>

@@ -1,4 +1,4 @@
-# SafeDaycares alerts
+# Safe Daycares alerts
 
 [Search Texas](https://safedaycares.com/) without an account. [My alerts](https://safedaycares.com/alerts) uses Google sign-in through Clerk. The return link preserves the selected daycare. A parent must choose Follow before we send updates. Accounts use a stable Clerk user ID and a verified primary email matching a verified Google connection. Legacy accounts require manual reconciliation. Never link one by its email alone.
 

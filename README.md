@@ -1,6 +1,6 @@
-# HowSafe Texas
+# Safe Daycares Texas
 
-[Visit SafeDaycares](https://safedaycares.com/) · [Free violation alerts](https://safedaycares.com/alerts) · [Get help](https://safedaycares.com/support)
+[Visit Safe Daycares](https://safedaycares.com/) · [Free violation alerts](https://safedaycares.com/alerts) · [Get help](https://safedaycares.com/support)
 
 [Try the fictional prototype](https://balanidiv.github.io/howsafeismydaycare/server/demo/) or read the [feature list](FEATURES.md). The demo runs in one browser tab. Reload to start over. No login, card, or email is required.
 
