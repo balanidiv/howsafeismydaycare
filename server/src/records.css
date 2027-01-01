@@ -1,150 +1,87 @@
-/* Texas records and the public grading guide share a reading grid. */
-:is(.provider-record, .grade-guide) {
-  padding-top: 8px;
+/* Public grading guide and directory messages. */
+.demo-notice {
+  padding: 8px 16px;
+  text-align: center;
+  background: var(--control);
+  color: var(--body);
+  font-size: 0.875rem;
+}
+.demo-notice a {
+  white-space: nowrap;
+}
+.page {
+  max-width: 760px;
+  margin-inline: auto;
+  padding-block: clamp(24px, 4vw, 54px);
+  color: var(--body);
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
 }
-:is(.provider-record, .grade-guide) :is(h1, h2, h3) {
-  font-family: "Outfit", system-ui, sans-serif;
-  line-height: 1.2;
-  font-weight: 650;
-  letter-spacing: -.02em;
-  text-wrap: balance;
-  margin: 0;
+.page :is(h1, h2, h3) {
+  color: var(--ink);
 }
-:is(.provider-record, .grade-guide) h1 {
-  font-size: clamp(1.65rem, 4vw, 2.2rem);
-  letter-spacing: -.03em;
+.page h1 {
+  font-size: clamp(2.1rem, 5vw, 3.5rem);
+  line-height: 1.08;
 }
-:is(.provider-record, .grade-guide) h2 { font-size: 1.35rem; }
-:is(.provider-record, .grade-guide) h3 { font-size: 1.08rem; }
-:is(.provider-record, .grade-guide) p:not(.crumb) { margin: 8px 0 0; text-wrap: pretty; }
-:is(.provider-record, .grade-guide) .crumb { margin: 0 0 12px; font-size: .94rem; }
-:is(.provider-record, .grade-guide) a:not(.clerk-login) {
-  color: var(--grade-a);
-  font-weight: 600;
+.page h2 {
+  font-size: clamp(1.45rem, 2.6vw, 1.8rem);
+}
+.page h3 {
+  margin-top: 22px;
+  font-size: 1.2rem;
+}
+.page p:not(.crumb) {
+  margin-top: 10px;
+}
+.page a:not(.back-link) {
+  display: inline;
+  color: var(--hue);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-:is(.provider-record, .grade-guide) a:not(.clerk-login):hover,
-.provider-record summary:hover { color: var(--ink); text-decoration-thickness: 2px; }
-:is(.provider-record, .grade-guide) :is(a, summary) { scroll-margin-top: 5rem; }
-.provider-record a.official-bar, .provider-record .google-profile, .record-score > a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font: inherit;
-  margin: 0;
-  padding: 0;
-  background: none;
+.page a:hover {
+  text-decoration-thickness: 2px;
 }
-.provider-record a.official-bar:hover { background: none; }
-.record-meta {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  color: var(--muted);
-  font-size: .94rem;
+.crumb {
+  margin-bottom: 12px;
 }
-.record-meta strong { color: var(--ink); }
-.record-section { margin-top: 2rem; }
-.record-score {
-  margin-top: 12px;
-  border-top: 2px solid var(--grade-a);
-  padding-top: 20px;
+.grade-guide {
+  font-variant-numeric: tabular-nums;
 }
-.record-result { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px; }
-.record-result .grade-tile { flex: none; width: 3.5rem; height: 3.5rem; }
-.record-result .grade-tile.no-evidence {
-  background: transparent;
-  border: 1px dashed var(--muted);
-  color: var(--muted);
+.record-section {
+  margin-top: 28px;
+  padding-top: 26px;
+  border-top: 1px solid var(--line);
 }
-.record-result :is(.g-A, .g-B).provisional { background: #435952; }
-.record-result .grade-driver { color: var(--ink); }
-.record-result .inspection-date { font-size: .94rem; color: var(--muted); }
-.record-score > .muted { font-size: .94rem; }
-.record-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.record-points {
-  display: inline-block;
-  color: var(--muted);
-  font-size: 1rem;
-  font-weight: 500;
-  letter-spacing: normal;
+.grade-guide ul {
+  padding-left: 1.2rem;
+  margin: 12px 0;
 }
-.record-score .score-limit { color: var(--grade-d); font-weight: 600; }
-.record-score .missing-correction { color: var(--grade-f); font-weight: 600; }
-.record-score details { margin-top: 6px; }
-.record-score table { width: 100%; border-collapse: collapse; font-size: .94rem; }
-.record-score caption {
-  padding-bottom: 12px;
-  font-size: .9rem;
-  text-align: left;
-  color: var(--muted);
+.grade-guide li + li {
+  margin-top: 8px;
 }
-.record-score :is(th, td) {
-  padding: 10px 0 10px 10px;
-  border-bottom: 1px solid var(--hair);
-  text-align: right;
-}
-.record-score :is(th:not(:first-child), td) { white-space: nowrap; }
-.record-score th:first-child { text-align: left; padding-left: 0; }
-.record-score small { display: block; color: var(--muted); font-size: .9rem; font-weight: 400; }
-.provider-record .alert-panel { margin: 10px 0 0; }
-.provider-record .alerts-soon { padding: 0; border: 0; background: none; }
-@media (min-width: 34rem) {
-  .provider-record .alert-panel { display: flex; align-items: center; gap: 16px; }
-  .provider-record .alert-panel small { margin: 0; }
-}
-.record-finding, .activity-row {
-  border-top: 1px solid var(--hair);
+.grade-rules {
   margin-top: 14px;
-  padding-top: 14px;
 }
-.record-finding .risk {
-  text-transform: lowercase;
-  font-size: .94rem;
-  letter-spacing: normal;
-  max-width: 34%;
-  line-height: 1.4;
+.grade-rules div {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
-.record-finding .risk::first-letter, .activity-row strong::first-letter { text-transform: uppercase; }
-.record-finding .risk.High { padding: 0; background: none; color: var(--grade-f); }
-.record-finding .record-meta { font-size: .9rem; gap: 3px 16px; }
-.record-finding .missing-correction { color: var(--grade-f); }
-.record-finding .date-note { font-size: .94rem; font-weight: 500; }
-.activity-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 16px;
-  align-items: baseline;
+.grade-rules dt {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  font-weight: 650;
+  color: var(--ink);
 }
-.activity-row strong { text-transform: lowercase; }
-.activity-row span:last-child { grid-column: 1 / -1; color: var(--muted); }
-.record-facts { display: flex; flex-wrap: wrap; column-gap: 22px; }
-.grade-guide { line-height: 1.6; }
-.grade-guide .record-section:first-of-type { border-top: 2px solid var(--grade-a); padding-top: 20px; }
-.grade-guide h3 { margin-top: 22px; }
-.grade-guide ul { padding-left: 1.2rem; margin: 12px 0; }
-.grade-guide li + li { margin-top: 8px; }
-.grade-rules { margin: 14px 0 0; }
-.grade-rules div { padding: 12px 0; border-top: 1px solid var(--hair); }
-.grade-rules dt { display: flex; gap: 14px; justify-content: space-between; font-weight: 650; }
-.grade-rules dt span { flex: none; }
-.grade-rules dt span, .grade-example { color: var(--grade-a); font-weight: 650; }
-.grade-rules dd { margin: 4px 0 0; }
-
-@media (min-width: 38rem) {
-  .record-points { margin-left: 8px; }
-  .activity-row { grid-template-columns: 1.5fr 1fr 1fr; }
-  .activity-row span:last-child { grid-column: auto; text-align: right; }
+.grade-rules dt span {
+  flex: none;
 }
-@media (max-width: 30rem) {
-  .record-score table, .record-score small { font-size: .875rem; }
-  .record-score :is(th, td) { padding-left: 5px; }
-  .record-result { gap: 12px; }
-  .record-result .grade-tile { width: 3rem; height: 3rem; font-size: 1.5rem; }
-  .record-result h2 { font-size: 1.18rem; }
-  .record-points { display: block; margin-top: 4px; }
+.grade-example {
+  background: var(--sun);
+  color: var(--hue);
+  padding: 16px 20px;
+  font-weight: 590;
+  border-radius: var(--r-button);
 }

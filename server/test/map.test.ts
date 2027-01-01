@@ -22,6 +22,9 @@ test("only the directory landing page loads the US map, with search as fallback"
   assert.match(html, /U.S. daycare map/);
   assert.match(html, /directory-map.js/);
   assert.match(html, /role="search"/);
+  assert.ok(html.indexOf('role="search"') < html.indexOf('class="coverage"'));
+  assert.match(html, /href="#results"/);
+  assert.match(html, /href="\/\?q=San\+Antonio">San Antonio</);
   assert.doesNotMatch(
     renderHome({ q: "Austin", rows: [] }),
     /directory-map.js/,

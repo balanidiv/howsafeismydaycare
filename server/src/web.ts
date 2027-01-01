@@ -272,7 +272,6 @@ export function createApp(
     res.send(
       layout({
         title: "Stop daycare alerts",
-        inkHeader: true,
         env,
         body: `<main class="wrap alert-hub">
       <h1>Stop all daycare alerts?</h1><p>This removes every daycare you follow. You can follow a daycare again at any time.</p>

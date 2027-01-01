@@ -20,7 +20,7 @@ async function closeServer(server: Server): Promise<void> {
   });
 }
 
-test("the public stylesheet includes the shared layout, alerts, records and directory", async () => {
+test("the public styles share Ink across records, the directory, accounts and the grade guide", async () => {
   const server = await listen(createApp({}));
   try {
     const { port } = server.address() as AddressInfo;
@@ -28,7 +28,15 @@ test("the public stylesheet includes the shared layout, alerts, records and dire
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") || "", /^text\/css/);
     const css = await res.text();
-    for (const selector of [":root", ".alert-hub", ".record-score", ".grade-guide", ".directory-grade", ".schoolhouse"]) {
+    const record = await (await fetch(`http://127.0.0.1:${port}/daycare.css`)).text();
+    assert.ok(record.includes(".record-score"));
+    for (const sheet of [record, css]) {
+      for (const rule of [":root", "font-family: Allo", ".main-head", ".stamp", ".footer"]) {
+        assert.ok(sheet.includes(rule), rule);
+      }
+      assert.equal(sheet.match(/@font-face/g)?.length, 1);
+    }
+    for (const selector of [".alert-hub", ".grade-guide", ".directory-grade", ".map-view", ".search-field"]) {
       assert.ok(css.includes(selector), selector);
     }
   } finally {

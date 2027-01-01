@@ -1,0 +1,469 @@
+/* Ink · Allo Variable. See /fonts/OFL.txt. */
+@font-face {
+  font-family: Allo;
+  src: url("/fonts/allo-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --bg: #fff;
+  --gold: #e89603;
+  --ruby: #912419;
+  --rose: #ffece6;
+  --red: #ffc7bf;
+  --round: 80;
+  --headline: 755;
+  --text-round: 44;
+  --gutter: clamp(24px, 5.4vw, 80px);
+  --frame: 1088px;
+  --r: 18px;
+  --r-button: 13px;
+  --ink: #171819;
+  --body: #313538;
+  --dim: #5c6165;
+  --line: #e0e3e6;
+  --brand: #22272a;
+  --hue: #1c2329;
+  --hue-hover: #454a52;
+  --badge: #ccedff;
+  --ink-stamp: #183356;
+  --control: #f3f5f6;
+  --sun: #f5f6f7;
+  --amber: #fcd374;
+  --cocoa: #653509;
+  --leaf: #344350;
+  --mint: #ebeff2;
+  --washed: #f4f7f9;
+  --deep: #171819;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  font-family: Allo, system-ui, sans-serif;
+  color: var(--ink);
+  background-color: var(--bg);
+  font-synthesis: none;
+  font-size: 100%;
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.45;
+  font-variation-settings: "ROND" var(--text-round);
+  font-weight: 450;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+figure,
+dl,
+dd,
+ol,
+ul,
+fieldset {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-variation-settings: "ROND" var(--round);
+  line-height: 1.12;
+  letter-spacing: -0.016em;
+  font-weight: 705;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+h1 {
+  font-weight: var(--headline);
+  font-size: clamp(2.8rem, 5.35vw, 4.32rem);
+  line-height: 1.01;
+  letter-spacing: -0.016em;
+  word-spacing: 0.015em;
+}
+h2 {
+  font-size: clamp(1.5rem, 2.45vw, 1.95rem);
+}
+p {
+  text-wrap: pretty;
+}
+button,
+select,
+input,
+a,
+summary {
+  font: inherit;
+  color: inherit;
+  font-variation-settings: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  line-height: 1.23;
+  min-height: 44px;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: none;
+  font-weight: 590;
+}
+[hidden] {
+  display: none !important;
+}
+button:disabled {
+  cursor: default;
+  color: var(--dim);
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+summary:focus-visible,
+select:focus-visible {
+  outline: 3px solid #3148d3;
+  outline-offset: 3px;
+  z-index: 3;
+}
+button:not(:disabled):active {
+  opacity: 0.77;
+}
+a:hover,
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.link {
+  color: var(--hue);
+  gap: 5px;
+  font-weight: 600;
+}
+.link .out {
+  width: 1.05em;
+  height: 1.05em;
+}
+.skip:not(:focus),
+.record-sr,
+.sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.skip:focus {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 101;
+  padding: 8px 15px;
+  background: var(--bg);
+}
+time,
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings:
+    "tnum" 1,
+    "cv01" 1;
+}
+time {
+  white-space: nowrap;
+}
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+.ic {
+  width: 1.24em;
+  height: 1.24em;
+  flex: none;
+}
+.wrap {
+  width: min(var(--frame), 100% - var(--gutter) * 2);
+  margin: auto;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  gap: 8px;
+  font-weight: 820;
+  font-size: 1.77rem;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  font-variation-settings: "ROND" var(--round);
+}
+.house {
+  color: var(--brand);
+  width: 1.34em;
+  height: auto;
+}
+.stamp {
+  width: 100%;
+  color: var(--ink-stamp);
+  transform: rotate(8deg);
+  font-family: Allo, sans-serif;
+  font-variation-settings: "ROND" var(--round);
+  overflow: visible;
+}
+.stamp .arc {
+  font-weight: 780;
+  font-size: 15.3px;
+  letter-spacing: 1.05px;
+  font-variation-settings:
+    "ROND" var(--round),
+    "opsz" 16;
+}
+.stamp .grade {
+  font-size: 91px;
+  font-weight: 830;
+  letter-spacing: 0;
+}
+.stamp .points {
+  font-size: 19px;
+  font-weight: 760;
+  letter-spacing: -0.15px;
+}
+.stamp.low {
+  --badge: var(--red);
+  color: var(--ruby);
+}
+.stamp.empty {
+  --badge: var(--control);
+  color: var(--dim);
+}
+.action {
+  background: var(--hue);
+  color: #fff;
+  padding: 12px 21px;
+  font-size: 1.045rem;
+  gap: 9px;
+  min-height: 53px;
+  border-radius: var(--r-button);
+  font-variation-settings: "ROND" var(--round);
+  font-weight: 635;
+  letter-spacing: -0.006em;
+  transition: background-color 0.13s;
+}
+.action:hover {
+  background-color: var(--hue-hover);
+}
+
+.action > .ic {
+  height: 1.28em;
+  width: 1.28em;
+}
+.critical {
+  color: var(--ruby);
+  font-weight: 640;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.main-head nav {
+  min-height: 82px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  gap: 20px;
+}
+.sample {
+  font-size: 0.875rem;
+  font-weight: 470;
+  color: var(--dim);
+  border-left: 1px solid var(--line);
+  padding-left: 20px;
+}
+.my-alerts {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.my-alerts:hover,
+.home:hover,
+.back-link:hover {
+  color: var(--hue);
+}
+.my-alerts .ic {
+  height: 1.34em;
+  width: 1.34em;
+}
+.back-link {
+  justify-self: start;
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--dim);
+  font-size: 0.97rem;
+  font-weight: 545;
+  gap: 6px;
+}
+.back-link .ic {
+  width: 1.1em;
+}
+.sample {
+  min-height: 24px;
+}
+.back-link:before {
+  content: "←";
+  font-size: 1.15em;
+  line-height: 1;
+}
+.home:hover,
+.action:hover {
+  text-decoration: none;
+}
+#content:focus {
+  outline: none;
+}
+.footer {
+  margin-top: 41px;
+  border-top: 1px solid var(--line);
+  padding: 15px 0 26px;
+  color: var(--dim);
+  font-size: 0.875rem;
+}
+.footer > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 20px;
+  flex-wrap: wrap;
+}
+.footer > p {
+  font-size: 0.82rem;
+  margin-top: 5px;
+  max-width: 95ch;
+}
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  font-size: 0.82rem;
+  margin-top: 14px;
+}
+.footer nav a {
+  font-weight: 510;
+}
+@media (max-width: 1000px) {
+  :root {
+    --gutter: 34px;
+  }
+  .main-head nav {
+    min-height: 75px;
+  }
+}
+@media (max-width: 700px) {
+  :root {
+    --gutter: 22px;
+    --r: 16px;
+  }
+  .brand {
+    font-size: 1.43rem;
+    gap: 6px;
+  }
+  .action {
+    min-height: 50px;
+    font-size: 1rem;
+  }
+  .main-head nav {
+    min-height: 65px;
+    gap: 13px;
+  }
+  .my-alerts {
+    gap: 6px;
+    font-size: 0.935rem;
+  }
+  .sample {
+    font-size: 0.78rem;
+    padding-left: 12px;
+  }
+  .back-link {
+    font-size: 0.87rem;
+    gap: 5px;
+    min-height: 44px;
+  }
+  h1 {
+    font-size: clamp(2.25rem, 8.88vw, 3.25rem);
+    text-wrap: balance;
+    line-height: 1.01;
+  }
+  .footer {
+    margin-top: 30px;
+    font-size: 0.82rem;
+  }
+  .footer > div {
+    gap: 3px 12px;
+  }
+  .footer nav {
+    gap: 0 16px;
+  }
+}
+@media (max-width: 475px) {
+  :root {
+    --gutter: 20px;
+  }
+}
+@media (max-width: 388px) {
+  :root {
+    --gutter: 16px;
+  }
+  .sample {
+    padding-left: 9px;
+    font-size: 0.72rem;
+  }
+  .main-head nav {
+    gap: 9px;
+  }
+  .my-alerts {
+    font-size: 0.86rem;
+    gap: 5px;
+  }
+}
+@media (max-width: 365px) {
+  .brand {
+    font-size: 1.3rem;
+  }
+  .main-head nav {
+    column-gap: 7px;
+  }
+}
+@media (max-width: 357px) {
+  .sample {
+    border: 0;
+    padding: 0;
+    max-width: 49px;
+    line-height: 1.05;
+  }
+}
+@media (forced-colors: active) {
+  .action {
+    border: 1px solid currentColor;
+  }
+  .stamp > path,
+  .stamp > use {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+}

@@ -158,10 +158,42 @@ test("result navigation and facility breadcrumbs preserve a search safely", () =
   const detail = renderFacilityPage({ ...context, ...row });
   assert.ok(detail.includes('href="/?q=A+%26+B%2B%3F&amp;page=2">Back to results'));
   const initial = renderHome({ q: "", rows: [row] });
-  assert.match(initial, /Austin, 1 match</);
+  assert.match(initial, /<h2>Austin daycares<\/h2>/);
+  assert.match(initial, />1 match</);
   assert.match(initial, /How we grade/);
   assert.match(initial, /grade-tile/);
   assert.doesNotMatch(initial, /rel="next"|rel="prev"/);
+});
+
+test("Ink directory and records share navigation, the Allo font and the same grades", () => {
+  const inspectionToday = { ...inspection, activity_date: new Date().toISOString(), violation_found: "N" };
+  const row = { facility: facility(), inspections: [inspectionToday], violations: [] };
+  const detail = renderFacilityPage({ ...row, env: {} });
+  for (const q of ["", "Austin"]) {
+    const html = renderHome({ q, rows: [row, row], env: {} });
+    const nav = /<header class="main-head">[\s\S]*?<\/header>/;
+    assert.match(html, nav);
+    assert.equal(html.match(nav)?.[0], detail.match(nav)?.[0]);
+    assert.match(html, /rel="preload" href="\/fonts\/allo-variable.woff2"/);
+    assert.match(html, /<label for="q">Name, city, ZIP or operation number<\/label>/);
+    assert.equal(html.match(/class="stamp /g)?.length, 2);
+    assert.equal(html.match(/id="directory-seal"/g)?.length, 1);
+    assert.equal(html.match(/href="#directory-seal"/g)?.length, 2);
+    const grade = /class="grade".*?>([A-F])<\/text>\s*<text class="points".*?>(\d+ \/ 100)<\/text>/;
+    assert.match(html, grade);
+    assert.deepEqual(html.match(grade)?.slice(1), detail.match(grade)?.slice(1));
+    assert.doesNotMatch(html, /grade-arc|schoolhouse|daycare-client.js/);
+    assert.match(html, /123 Main St, Austin, TX 78745/);
+  }
+});
+
+test("directory keeps residential streets private and leaves live review grades to the record", () => {
+  const home = facility({ operation_type: "Licensed Child-Care Home" });
+  const row = { facility: home, inspections: [inspection], violations: [], gradeOnOpen: true };
+  const html = renderHome({ q: "78745", rows: [row] });
+  assert.match(html, /Austin, TX 78745/);
+  assert.match(html, /View grade and record/);
+  assert.doesNotMatch(html, /123 Main|1 Main|class="stamp |class="directory-grade"/i);
 });
 
 test("neither page awards an A without a recent inspection", () => {
@@ -221,10 +253,12 @@ test("a date warning distinguishes a reversed record from a same-day correction"
   assert.doesNotMatch(render("2026-04-02", "2026-04-20"), /class="date-note"/);
 });
 
-test("unscored daycares show a placeholder in search and explain unavailable sources", () => {
+test("unscored daycares show no score in search and explain unavailable sources", () => {
   const row = { facility: facility(), inspections: [], violations: [] };
   const search = renderHome({ env: {}, q: "Example", rows: [row] });
-  assert.match(search, /aria-label="C is a placeholder"/);
+  assert.match(search, /aria-label="No score available"/);
+  assert.match(search, /Limited data/);
+  assert.doesNotMatch(search, />C<\/text>|0 out of 100/);
   const detail = renderFacilityPage({ ...row, env: {} });
   assert.match(detail, /C is a placeholder/);
   assert.match(detail, /No score/);

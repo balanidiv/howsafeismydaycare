@@ -1,4 +1,8 @@
 const iconPaths = {
+  search: '<circle cx="10.3" cy="10.3" r="7.1"/><path d="m15.6 15.6 5.1 5.1"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  reset: '<path d="M3.5 11a8.4 8.4 0 1 1 2 6.6M3.5 4.5V11H10"/>',
   bell: '<path d="M4 17h16c-1.8-2.6-2.1-4.1-2.1-7a5.9 5.9 0 1 0-11.8 0c0 2.9-.3 4.4-2.1 7Z"/><path d="M10 20a2.5 2.5 0 0 0 4 0M12 2v2"/>',
   back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
   forward: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
@@ -17,7 +21,7 @@ const housePaths = `
  <path d="M3 22Q1 24 1 20t3-5L19.4 2.6q4.7-3.85 9.1 0L34 7V4.7C34 2.9 35 2 37 2h2.3Q42 2 42 5v8.7l2.7 2.2Q48 18.8 46 21.5q-1.5 2-4.3 1L42 36q0 8-8.3 8H14.2Q6 44 6 36V22.3Z" fill="currentColor"/>
  <g fill="white"><rect x="15.7" y="18" width="4.1" height="6.4" rx="2"/><rect x="28.2" y="18" width="4.1" height="6.4" rx="2"/></g>
  <path d="M16.6 29q7.4 9 14.8 0" stroke="#fff" stroke-width="3.65" fill="none" stroke-linecap="round"/>`;
-const house = `<svg class="house" viewBox="0 0 48 46" aria-hidden="true">${housePaths}</svg>`;
+export const house = `<svg class="house" viewBox="0 0 48 46" aria-hidden="true">${housePaths}</svg>`;
 export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -5 56 56" color="#1c2329">
  <rect x="-4" y="-5" width="56" height="56" rx="13" fill="#ccedff"/>${housePaths}</svg>`;
 export const wordmark = `<span class="brand">${house}HowSafe</span>`;
@@ -35,18 +39,19 @@ function rosette() {
   return d + "Z";
 }
 const outline = rosette();
-export function stamp(g: { letter: string; score: number | null }) {
-  const id = "grade-arc";
+// One path per results page, shared by up to 40 compact seals.
+export const directorySeal = `<svg width="0" height="0" aria-hidden="true"><defs><path id="directory-seal" d="${outline}"/></defs></svg>`;
+export function stamp(g: { letter: string; score: number | null }, compact = false) {
   const valid = g.score !== null;
   const spark = "M0-6 Q.5-.8 5 0Q.5.7 0 6Q-.6.6-5 0Q-.6-.6 0-6Z";
   return `<svg class="stamp ${valid ? (g.letter === "F" ? "low" : "") : "empty"}" viewBox="0 0 180 180" aria-hidden="true">
-   <defs><path id="${id}" d="M25 94 a65 65 0 0 1 130 0"/></defs>
-   <path fill="var(--badge)" d="${outline}"/>
+   ${compact ? "" : '<defs><path id="grade-arc" d="M25 94 a65 65 0 0 1 130 0"/></defs>'}
+   ${compact ? '<use href="#directory-seal" fill="var(--badge)"/>' : `<path fill="var(--badge)" d="${outline}"/>`}
    <g fill="currentColor" text-anchor="middle">
-    <text class="arc" dy="6"><textPath href="#${id}" startOffset="50%">HOWSAFE GRADE</textPath></text>
+    ${compact ? "" : '<text class="arc" dy="6"><textPath href="#grade-arc" startOffset="50%">HOWSAFE GRADE</textPath></text>'}
     <path d="${spark}" transform="translate(30 94) scale(1.15)"/><path d="${spark}" transform="translate(150 94) scale(1.15)"/>
-    <text class="grade" x="90" y="123">${valid && /^[ABCDF]$/.test(g.letter) ? g.letter : "–"}</text>
-    <text class="points" x="90" y="148">${valid ? g.score + " / 100" : "No score"}</text>
+    <text class="grade" x="90" y="${compact ? 110 : 123}">${valid && /^[ABCDF]$/.test(g.letter) ? g.letter : "–"}</text>
+    <text class="points" x="90" y="${compact ? 143 : 148}">${valid ? g.score + " / 100" : "No score"}</text>
    </g>
  </svg>`;
 }

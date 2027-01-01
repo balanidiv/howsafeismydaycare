@@ -15,6 +15,35 @@ export function escapeHtml(s: unknown): string {
   );
 }
 
+export function siteHeader(env?: NodeJS.ProcessEnv, { sample = false, alertsPage = false } = {}) {
+  const link = alertsPage
+    ? '<a class="my-alerts" href="/">Find a daycare</a>'
+    : accountsConfigured(env)
+      ? `<a class="my-alerts" href="/alerts">${icon("bell")}My alerts</a>`
+      : '<a class="my-alerts" href="/about">How we grade</a>';
+  return `<header class="main-head">
+    <nav class="wrap" aria-label="Main">
+      <a class="home" href="/" aria-label="HowSafe home">${wordmark}</a>
+      ${sample ? '<a class="sample" href="/demo">Sample record<span class="sr">. Demo controls. No emails are sent.</span></a>' : ""}
+      ${link}
+    </nav>
+  </header>`;
+}
+
+export function siteFooter({ sample = false, checked = "", record = false } = {}) {
+  return `<footer class="wrap footer">
+    <div>
+      <p>${sample ? "Texas HHSC record format · Sample data" : "Source: Texas HHSC" + (checked ? " checked " + escapeHtml(checked) : "")}</p>
+      <a class="link" href="${record ? "#score" : "/about"}">How we grade</a>
+    </div>
+    <p>${sample ? "Fictional record and sample data. " : ""}HowSafe grades are independent of Texas HHSC and cannot predict safety.</p>
+    <nav aria-label="Sources and help">
+      ${sample ? '<a href="#state-record">All state records</a>' : `<a href="${HHSC_SEARCH}">Check license status</a>`}
+      <a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+    </nav>
+  </footer>`;
+}
+
 export function layout(opts: {
   title: string;
   description?: string;
@@ -22,18 +51,11 @@ export function layout(opts: {
   body: string;
   env?: NodeJS.ProcessEnv;
   alertsPage?: boolean;
-  inkHeader?: boolean;
   daycarePage?: boolean;
   canonicalPath?: string;
 }): string {
   const desc =
     opts.description || "Search Texas daycare licenses, inspections and violations from Texas HHSC.";
-  const accountLayout = opts.alertsPage || opts.inkHeader;
-  const headerLink = opts.alertsPage
-    ? '<a class="rubric-link" href="/">Find a daycare</a>'
-    : accountsConfigured(opts.env)
-      ? '<a class="rubric-link" href="/alerts">My alerts</a>'
-      : '<a class="rubric-link" href="/about">How we grade</a>';
   const jsonLd = opts.jsonLd
     ? `<script type="application/ld+json">${JSON.stringify(opts.jsonLd).replace(/</g, "\\u003c")}</script>`
     : "";
@@ -52,9 +74,9 @@ export function layout(opts: {
   <title>${escapeHtml(opts.title)}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content="${escapeHtml(desc)}" />
+  <link rel="preload" href="/fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin />
   ${opts.daycarePage
-    ? `<link rel="preload" href="/fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/daycare.css" />
+    ? `<link rel="stylesheet" href="/daycare.css" />
   <script type="module" src="/daycare-client.js"></script>`
     : '<link rel="stylesheet" href="/styles.css" />'}
   ${canonical}
@@ -64,29 +86,9 @@ export function layout(opts: {
 <body>
   <a href="#content" class="skip">Skip to content</a>
   ${opts.daycarePage ? opts.body : `
-  <header class="chrome">
-    <div class="wrap chrome-inner">
-      <a class="logo" href="/" aria-label="HowSafe home">
-        ${accountLayout ? wordmark : `<svg width="33" height="35" viewBox="0 0 34 36" fill="none" aria-hidden="true">
-          <path d="M2 12 17 1l15 11v8q0 9-15 15Q2 29 2 20Z" fill="currentColor"/>
-          <path d="M10 18l5 5 10-11" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>HowSafe`}</a>
-      ${headerLink}
-    </div>
-  </header>
+  ${siteHeader(opts.env, { alertsPage: opts.alertsPage })}
   <div id="content" tabindex="-1">${opts.body}</div>
-  <footer>
-    <div class="wrap site-footer">
-      <span>Source: Texas HHSC</span>
-      <a href="${HHSC_SEARCH}">Check current license status</a>
-      <a href="/about">How we grade</a>
-      <nav aria-label="Help and policies">
-        <a href="/support">Support</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/terms">Terms</a>
-      </nav>
-    </div>
-  </footer>`}
+  ${siteFooter()}`}
 </body>
 </html>`;
 }

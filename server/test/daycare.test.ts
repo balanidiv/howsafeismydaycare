@@ -245,7 +245,8 @@ test("the web route renders Maps only for a normal page view and serves the comp
     );
     const home = await (await fetch(base + "/about")).text();
     assert.match(home, /href="\/styles.css"/);
-    assert.doesNotMatch(home, /daycare-client|allo-variable/);
+    assert.match(home, /allo-variable\.woff2/);
+    assert.doesNotMatch(home, /daycare-client|daycare\.css/);
   } finally {
     server.close();
     await once(server, "close");

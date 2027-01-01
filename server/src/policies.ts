@@ -52,7 +52,6 @@ export function renderPolicy(path: string, env: NodeJS.ProcessEnv) {
   return layout({
     env,
     canonicalPath: path,
-    inkHeader: true,
     title: title + " | HowSafe",
     description: title + " for the HowSafe Texas directory and free violation alerts.",
     body: `<main class="wrap alert-hub policy">

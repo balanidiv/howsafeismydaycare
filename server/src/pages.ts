@@ -1,12 +1,11 @@
 import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js";
-import { icon, stamp, wordmark } from "./daycareIcons.js";
+import { directorySeal, icon, stamp } from "./daycareIcons.js";
 import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
 import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
-import { schoolhouse } from "./landscape.js";
 import { rubric } from "./rubric.js";
-import { accountsConfigured, HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
+import { HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
-import { escapeHtml, layout, subscribeForm } from "./html.js";
+import { escapeHtml, layout, siteFooter, siteHeader, subscribeForm } from "./html.js";
 import {
   lastInspection,
   licenseStatus,
@@ -101,9 +100,9 @@ export function renderHome(opts: {
     hasNext || page > 1
       ? `
     <nav class="search-pages" aria-label="Search results pages">
-      ${page > 1 ? `<a rel="prev" href="/${searchSuffix(q, page - 1)}">← Previous</a>` : ""}
+      ${page > 1 ? `<a rel="prev" href="/${searchSuffix(q, page - 1)}">${icon("back")} Previous</a>` : ""}
       <span>Page ${page}</span>
-      ${hasNext ? `<a rel="next" href="/${searchSuffix(q, page + 1)}">Next →</a>` : ""}
+      ${hasNext ? `<a rel="next" href="/${searchSuffix(q, page + 1)}">Next ${icon("forward")}</a>` : ""}
     </nav>`
       : "";
   const empty =
@@ -112,82 +111,101 @@ export function renderHome(opts: {
       : `<h2>${q ? `No Texas matches for “${escapeHtml(q)}”` : "No Austin records to show"}</h2>
        <p>We cover Texas only. Try a daycare name, city, ZIP code or operation number.</p>
        <a href="${HHSC_SEARCH}">Search the official Texas directory ↗</a>`;
+  const now = Date.now();
   const cards = opts.rows
     .map(({ facility, inspections, violations, googleListing, gradeOnOpen }) => {
-      const { grade, driver } = gradeFacility(facility, inspections, violations, Date.now(), googleListing);
+      const { grade, driver } = gradeFacility(facility, inspections, violations, now, googleListing);
       const high = grade.uncorrectedHigh
-        ? '<div class="high-word">High-risk violation with no recorded correction date</div>'
+        ? '<p class="critical">High-risk violation with no recorded correction date</p>'
         : "";
       const name = facility.operation_name || `Daycare #${facility.operation_number}`;
-      const stateZip = `TX ${zipOf(facility)}`.trim();
-      const loc = [facility.city, stateZip].filter(Boolean).join(", ");
+      const city = facility.city?.trim();
+      const zip = zipOf(facility);
+      const loc = [city && displayCity(city), `TX ${zip}`.trim()].filter(Boolean).join(", ");
+      // Distinguish campuses of one center without listing residential street addresses here.
+      const center = facility.operation_type === "Licensed Center";
+      const address = center && facility.location_address
+        ? recordAddress(displayAddress(facility.location_address, zip), city)
+        : loc;
+      const type = center ? "Licensed center" : facility.operation_type;
       const license = licenseStatus(facility);
       const placeholder = grade.raw === null;
-      const caption = placeholder ? "Placeholder" : grade.provisional ? "Provisional" : "Grade";
+      const caption = placeholder ? "Limited data" : grade.provisional ? "Provisional" : "Grade";
+      const gradeLabel = placeholder ? "No score available" : `${grade.label} ${grade.letter}, ${grade.score} out of 100`;
       const last = lastInspection(inspections.map((row) => ({ ...row, ...row.raw })));
       const action = gradeOnOpen ? "View grade and record" : "View record";
       return `<article class="card${gradeOnOpen ? " grade-on-open" : ""}">
         <div class="card-main">
-          <h2>${escapeHtml(name)}</h2>
+          <h3>${escapeHtml(name)}</h3>
+          <p class="location">${escapeHtml(address)}</p>
           <div class="file-kicker">
-            <span>${escapeHtml(loc)}</span>
-            ${facility.operation_type ? `<span>${escapeHtml(facility.operation_type)}</span>` : ""}
+            ${type ? `<span>${escapeHtml(type)}</span>` : ""}
             <span>Operation #${escapeHtml(facility.operation_number)}</span>
-            <strong class="${license === "Open" ? "operating" : "check-status"}">${escapeHtml(license)}</strong>
+            <strong class="${license === "Open" ? "operating" : "critical"}">${escapeHtml(license)}</strong>
           </div>
           ${high}
         </div>
-        ${gradeOnOpen ? "" : `<div class="directory-grade" role="img" aria-label="${placeholder ? "C is a placeholder" : escapeHtml(grade.label + " " + grade.letter)}">
-          <span class="grade-tile ${grade.cls}${placeholder ? " no-evidence" : ""}">${grade.letter}</span>
+        ${gradeOnOpen ? "" : `<div class="directory-grade" role="img" aria-label="${escapeHtml(gradeLabel)}">
+          <span class="grade-tile ${grade.cls}">${stamp(grade, true)}</span>
           ${caption}
         </div>`}
-        ${gradeSummary((placeholder && !gradeOnOpen ? "No scorable evidence. " : "") + driver, last)}
-        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(q, page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action}</a>
+        ${gradeSummary(driver, last)}
+        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(q, page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action} ${icon("forward")}</a>
       </article>`;
     })
     .join("");
   const err = opts.error ? `<div class="err" role="alert">${escapeHtml(opts.error)}</div>` : "";
   const body = `
   <main class="wrap directory">
-    <section class="search-block">
-      ${home ? "" : schoolhouse}
-      <h1>${home ? "Find a daycare" : "Find a Texas daycare"}</h1>
-      ${home ? `<section class="coverage" aria-label="U.S. daycare map" hidden>
-        <div class="map-bar">
-          <strong>Available in Texas</strong>
-          <button type="button" class="map-jump">Explore Texas →</button>
-        </div>
-        <div class="map-view" tabindex="0" role="group" aria-label="Daycare map. Scroll, pinch, double-tap or use plus and minus to zoom. Drag or use arrows to pan. Escape resets the map."></div>
-        <div class="map-tools">
-          <button type="button" aria-label="Zoom in">+</button>
-          <button type="button" aria-label="Zoom out">−</button>
-          <button type="button" aria-label="Show United States">↺</button>
-        </div>
-        <div class="map-panel" hidden></div>
-        <div class="map-caption" role="status"></div>
-      </section><script defer src="/directory-map.js"></script>` : ""}
-
-      <form class="search" role="search" method="get" action="/">
-        <label for="q">Daycare name, city, ZIP code or operation number</label>
-        <div class="search-pill">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-          <input id="q" name="q" type="search" enterkeyhint="search" value="${escapeHtml(q)}" />
-          <button type="submit">Search</button>
-        </div>
-      </form>
-    </section>
-    ${
-      err ||
-      (count
-        ? `
-      <div class="result-meta">
-        <strong>${q ? "" : "Austin, "}${escapeHtml(!q && hasNext ? status.toLowerCase() : status)}</strong>
-        <a href="/about">How we grade</a>
+    <div class="search-block${home ? " landing" : ""}">
+      <div class="search-content">
+        ${home ? "" : '<a class="back-link" href="/">Back to directory</a>'}
+        <h1>Find a daycare</h1>
+        <form class="search" role="search" method="get" action="/">
+          <label for="q">Name, city, ZIP or operation number</label>
+          <div class="search-field">
+            ${icon("search")}
+            <input id="q" name="q" type="search" enterkeyhint="search" value="${escapeHtml(q)}" />
+            <button class="action" type="submit">Search</button>
+          </div>
+        </form>
+        ${home ? `<nav class="cities" aria-label="Browse Texas cities">
+          ${["Austin", "Dallas", "Houston", "San Antonio"].map(city =>
+            `<a href="/${searchSuffix(city, 1)}">${city}</a>`).join("")}
+        </nav>` : ""}
       </div>
-      <p class="grade-note">HowSafe grades are independent of Texas HHSC. Provisional grades use limited data.</p>
-      <div class="list-pane">${cards}</div>${pagination}`
-        : `<section class="empty-search">${empty}</section>`)
-    }
+      ${home ? `<section class="coverage" aria-label="U.S. daycare map" hidden>
+        <a class="skip" href="#results">Skip map</a>
+        <div class="map-frame">
+          <div class="map-view" tabindex="0" role="group" aria-label="Daycare map. Pinch, double-tap or use plus and minus to zoom. Drag or use arrows to pan. Escape resets the map."></div>
+          <div class="map-tools">
+            <button type="button" aria-label="Zoom in">${icon("plus")}</button>
+            <button type="button" aria-label="Zoom out">${icon("minus")}</button>
+            <button type="button" aria-label="Show United States">${icon("reset")}</button>
+          </div>
+          <div class="map-panel" hidden></div>
+        </div>
+        <div class="map-bar">
+          <button type="button" class="map-jump">Explore Texas →</button>
+          <div class="map-caption" role="status"></div>
+        </div>
+      </section><script defer src="/directory-map.js"></script>` : ""}
+    </div>
+    <section id="results" tabindex="-1">
+      ${
+        err ||
+        (count
+          ? `<div class="result-meta">
+              <div>
+                <h2>${q ? "Search results" : "Austin daycares"}</h2>
+                <span class="tnum">${escapeHtml(status)}</span>
+              </div>
+              <a class="link" href="/about">${icon("info")} How we grade</a>
+            </div>
+            <div class="list-pane">${directorySeal}${cards}</div>${pagination}`
+          : `<div class="empty-search">${empty}</div>`)
+      }
+    </section>
   </main>`;
   return layout({
     title: "How Safe Is My Daycare?",
@@ -371,22 +389,14 @@ export function renderFacilityPage(opts: {
     /^y(es)?$/i.test(facility.adverse_action || "") && "Adverse action",
   ].filter(Boolean);
   const riskNote = risks.length ? `<p class="critical">${risks.join(" and ")} listed. <a ${officialUrl}>Check the Texas record</a></p>` : "";
-  const checked = !removed && facility.last_seen ? " checked " + escapeHtml(fmtDate(facility.last_seen)) : "";
+  const checked = !removed && facility.last_seen ? fmtDate(facility.last_seen) : "";
   const undated = violations.filter(d => !hasValidDate(d)).length;
   const unmatched = undated
     ? `<p>${undated} ${undated === 1 ? "finding has" : "findings have"} no valid activity date. <a href="#state-record">Review findings</a></p>`
     : "";
   const summary = removed ? "Historical" : noScore ? "Why no score?" : grade.provisional ? "Provisional" : "Grade details";
-  const headerLink = accountsConfigured(opts.env) ? `<a class="my-alerts" href="/alerts">${icon("bell")}My alerts</a>`
-    : '<a class="my-alerts" href="/about">How we grade</a>';
   const body = `
-  <header class="main-head">
-    <nav class="wrap" aria-label="Main">
-      <a class="home" href="/" aria-label="HowSafe home">${wordmark}</a>
-      ${sample ? '<a class="sample" href="/demo">Sample record<span class="sr">. Demo controls. No emails are sent.</span></a>' : ""}
-      ${headerLink}
-    </nav>
-  </header>
+  ${siteHeader(opts.env, { sample })}
   <main id="content" class="wrap provider-record" tabindex="-1">
     ${removedBanner}
     <header class="intro${name.length > 30 ? " longer" : ""}">
@@ -422,18 +432,7 @@ export function renderFacilityPage(opts: {
       ${daycareDetails(facility, officialUrl, commaList(facility.licensed_to_serve_ages, "Not listed"), commaList(facility.days_of_operation, ""))}
     </div>
   </main>
-  <footer class="wrap footer">
-    <div>
-      <p>${sample ? "Texas HHSC record format · Sample data" : "Source: Texas HHSC" + checked}</p>
-      <a class="link" href="#score">How we grade</a>
-    </div>
-    <p>${sample ? "Fictional record and sample data. " : ""}HowSafe grades are independent of Texas HHSC and cannot predict safety.</p>
-    <nav aria-label="Sources and help">
-      ${sample ? '<a href="#state-record">All state records</a>' : ""}
-      ${!sample ? `<a href="${HHSC_SEARCH}">Check license status</a>` : ""}
-      <a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
-    </nav>
-  </footer>
+  ${siteFooter({ sample, checked, record: true })}
   <div class="wrap supplements">
     <section id="score" tabindex="-1" aria-label="HowSafe grade details">
       <section class="record-score">
@@ -494,7 +493,7 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
   const body = `
   <div class="wrap">
     <main class="page grade-guide">
-      <p class="crumb"><a href="/">Find a Texas daycare</a></p>
+      <p class="crumb"><a class="back-link" href="/">Back to directory</a></p>
       <h1>How daycare grades work</h1>
       <p>We grade the last 730 days of Texas records. Google reviews and public Reddit comments count only when eligible data is available. Texas HHSC does not issue these grades. A grade cannot predict safety or tell you whether a daycare is open.</p>
 
@@ -546,6 +545,6 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function renderSimple(title: string, message: string): string {
-  const body = `<div class="wrap"><div class="page"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/">Back to search</a></p></div></div>`;
+  const body = `<div class="wrap"><main class="page"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/">Back to search</a></p></main></div>`;
   return layout({ title: `${title} · How Safe Is My Daycare?`, body });
 }

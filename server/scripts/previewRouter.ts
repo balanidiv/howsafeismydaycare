@@ -55,7 +55,6 @@ export function previewRouter(
       layout({
         env,
         title,
-        inkHeader: true,
         body: `<main class="wrap alert-hub"><h1>${esc(title)}</h1><section class="alert-panel">${body}</section></main>`,
       }),
     );

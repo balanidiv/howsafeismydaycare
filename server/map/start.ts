@@ -8,8 +8,8 @@ fetch("/map.json")
   .then((rows) => mountMap(rows))
   .catch(() => {
     const section = document.querySelector<HTMLElement>(".coverage");
-    if (section) section.hidden = false;
-    if (section)
-      section.textContent =
-        "The map is unavailable. Search by name, city or ZIP below.";
+    if (!section) return;
+    section.hidden = false;
+    section.textContent =
+      "Map unavailable. You can still search for a daycare.";
   });

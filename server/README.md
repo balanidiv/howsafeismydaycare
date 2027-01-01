@@ -63,7 +63,7 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 
 **Web service**
 
-- Root directory: repository root (Dockerfile copies `server/`, `grade.js`, `styles.css`)
+- Root directory: repository root (Dockerfile copies `server/`, `grade.js` and the Google profile helpers)
 - Set the Dockerfile, start command and health check directly on the web service. Route the apex and www hosts to this service.
 - Builder: Dockerfile at `server/Dockerfile`
 - Start: `node dist/web.js` (image workdir `/app/server`)
@@ -153,11 +153,13 @@ Run `node dist/community.js approved.json` from server after migrations. A file 
 
 For public Reddit comments, use `kind: "reddit"` and `sentiment` of `positive`, `mixed` or `negative`. Each item needs a distinct `sourceId`, pseudonymous `contributorKey`, `published` in UTC ISO format and an HTTPS permalink in `url`. Include one direct experience per contributor. The minimum is three contributors in the last 730 days. Exclude private communications, speculation about children and raw usernames. Legacy `kind: "review"` entries are accepted for compatibility and carry no Google weight. The importer cannot be used to set a Google average.
 
-### Daycare pages
+### Directory and daycare pages
+
+The homepage, search results and records use `src/ink.css`, `siteHeader` and `siteFooter`. The two stylesheet routes include this shared base. Keep search and records usable without JavaScript. The directory adds `src/directory.css` and `src/map.css`, and records add `src/daycare.css`. Run `npm run preview:export` after changing either page to update the standalone demo.
 
 Run `npm run preview -- 4173` with an available port. Open `/tx/900001?q=Austin` for the fictional Ink record, `/tx/900003` for a high-risk finding, `/tx/900004` for a record with no score and `/tx/900006` for a temporary closure. The keyboard controls for the timeline are Left, Right, Home and End. A server-rendered list and both supporting sections work with JavaScript disabled. Regenerate the offline demo with `npm run preview:export`.
 
-The record uses a Latin subset of [Allo Variable 1.2.5](https://github.com/joshpuckett/allo) by Josh Puckett. The axes for weight, roundness and optical sizing are preserved. Serve `src/fonts/OFL.txt` with the font and retain the license in offline exports.
+The site uses a Latin subset of [Allo Variable 1.2.5](https://github.com/joshpuckett/allo) by Josh Puckett. The axes for weight, roundness and optical sizing are preserved. Serve `src/fonts/OFL.txt` with the font and retain the license in offline exports.
 
 ### Homepage map
 

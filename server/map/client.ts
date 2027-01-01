@@ -3,6 +3,7 @@ import { select } from "d3-selection";
 import "d3-transition";
 import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 import shapes from "./shapes.json";
+import { house } from "../src/daycareIcons.js";
 import type { MapPin } from "../src/mapData.js";
 
 type XY = [number, number];
@@ -176,17 +177,26 @@ export function mountMap(pins: MapPin[], prefix = "") {
     (p) => p.precision === "zip" || p.precision === "city",
   );
   caption.textContent = sites.length
-    ? count(sites.length) +
-      " daycares mapped" +
-      (areaPins
-        ? " · Dashed pins mark ZIP or city areas."
-        : "")
-    : "No locations available. Search below.";
+    ? count(sites.length) + " mapped"
+    : "No locations available.";
   if (missing.length) {
     const list = document.createElement("button");
-    list.textContent = count(missing.length) + " without locations";
+    list.textContent = count(missing.length) + " off map";
+    list.setAttribute(
+      "aria-label",
+      list.textContent +
+        ". Show " +
+        (missing.length === 1 ? "daycare" : "daycares") +
+        " without locations",
+    );
     list.onclick = () => show(missing);
-    caption.append(" ", list);
+    caption.append(" · ", list);
+  }
+  if (areaPins) {
+    const legend = document.createElement("span");
+    legend.className = "legend";
+    legend.textContent = "Dashed pins mark ZIP or city areas.";
+    caption.after(legend);
   }
   function close() {
     panel.hidden = true;
@@ -197,9 +207,13 @@ export function mountMap(pins: MapPin[], prefix = "") {
     const dismiss = document.createElement("button");
     dismiss.setAttribute("aria-label", "Close daycare list");
     dismiss.textContent = "×";
+    const opener = document.activeElement;
     dismiss.onclick = () => {
       close();
-      view.focus({ preventScroll: true });
+      (opener instanceof HTMLButtonElement && opener.isConnected
+        ? opener
+        : view
+      ).focus({ preventScroll: true });
     };
     const heading = document.createElement("strong");
     heading.textContent =
@@ -326,9 +340,19 @@ export function mountMap(pins: MapPin[], prefix = "") {
       const first = g.sites[0].pin;
       pin.style.left = g.x + "px";
       pin.style.top = g.y + "px";
-      pin.className = n > 1 ? "cluster" : "single " + first.precision;
-      pin.textContent = n > 1 ? count(n) : "";
-      pin.title = n > 1 ? count(n) + " daycares" : first.name;
+      if (country) {
+        pin.className = "national";
+        pin.innerHTML = house;
+        pin.title =
+          "Explore " +
+          count(n) +
+          (n === 1 ? " daycare" : " daycares") +
+          " in Texas";
+      } else {
+        pin.className = n > 1 ? "cluster" : "single " + first.precision;
+        pin.textContent = n > 1 ? count(n) : "";
+        pin.title = n > 1 ? count(n) + " daycares" : first.name;
+      }
       pin.setAttribute("aria-label", pin.title);
       pin.onclick = () => {
         if (country) {
@@ -366,6 +390,16 @@ export function mountMap(pins: MapPin[], prefix = "") {
     layoutAt = undefined;
     center([488, 310], min, false);
   }
+  // A one-finger swipe on the overview scrolls the page. Keep D3's touchstart
+  // and touchend for double taps, and let it handle pinches and zoomed pans.
+  selection.on(
+    "touchmove.scroll",
+    (event: TouchEvent) => {
+      if (event.touches.length === 1 && transform.k <= min)
+        event.stopImmediatePropagation();
+    },
+    { passive: true },
+  );
   selection.call(behavior);
   view.querySelector<SVGPathElement>(".texas")!.onclick = () => {
     if (transform.k < min * 1.6) texas();
@@ -381,8 +415,11 @@ export function mountMap(pins: MapPin[], prefix = "") {
   reset.onclick = national;
   root.onkeydown = (e) => {
     if (e.key === "Escape") {
-      if (panel.hidden) national();
-      else close();
+      if (!panel.hidden) {
+        panel.querySelector("button")?.click();
+        return;
+      }
+      national();
       view.focus({ preventScroll: true });
       return;
     }
@@ -408,6 +445,6 @@ export function mountMap(pins: MapPin[], prefix = "") {
     observer.disconnect();
     cancelAnimationFrame(frame);
     behavior.on("zoom", null).on("end", null);
-    selection.interrupt().on(".zoom", null);
+    selection.interrupt().on(".zoom", null).on(".scroll", null);
   };
 }
