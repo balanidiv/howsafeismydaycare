@@ -430,8 +430,18 @@ svg {
     --gutter: 20px;
   }
 }
-@media (max-width: 420px) {
-  /* Keep the sample record label and alerts link visible beside the full name. */
+@media (max-width: 440px) {
+  /* The demo has a third link between the wordmark and My alerts. */
+  .main-head nav:has(.sample) {
+    column-gap: 9px;
+  }
+  .home:has(+ .sample) .brand {
+    font-size: 1.3rem;
+  }
+  .sample {
+    padding-left: 9px;
+    font-size: 0.75rem;
+  }
   .sample + .my-alerts .bell {
     display: none;
   }
@@ -441,7 +451,6 @@ svg {
     --gutter: 16px;
   }
   .sample {
-    padding-left: 9px;
     font-size: 0.72rem;
   }
   .main-head nav {
@@ -2132,8 +2141,18 @@ svg {
     --gutter: 20px;
   }
 }
-@media (max-width: 420px) {
-  /* Keep the sample record label and alerts link visible beside the full name. */
+@media (max-width: 440px) {
+  /* The demo has a third link between the wordmark and My alerts. */
+  .main-head nav:has(.sample) {
+    column-gap: 9px;
+  }
+  .home:has(+ .sample) .brand {
+    font-size: 1.3rem;
+  }
+  .sample {
+    padding-left: 9px;
+    font-size: 0.75rem;
+  }
   .sample + .my-alerts .bell {
     display: none;
   }
@@ -2143,7 +2162,6 @@ svg {
     --gutter: 16px;
   }
   .sample {
-    padding-left: 9px;
     font-size: 0.72rem;
   }
   .main-head nav {
