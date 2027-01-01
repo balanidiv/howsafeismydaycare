@@ -36,6 +36,24 @@ test("the public stylesheet includes the shared layout, alerts, records and dire
   }
 });
 
+test("the alerts page and browser fallback use the same cached HowSafe icon", async () => {
+  const server = await listen(createApp({}));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const page = await (await fetch(base + "/alerts")).text();
+    assert.match(page, /rel="icon" type="image\/svg\+xml" href="\/favicon\.svg"/);
+    for (const path of ["/favicon.svg", "/favicon.ico"]) {
+      const icon = await fetch(base + path);
+      assert.equal(icon.status, 200);
+      assert.match(icon.headers.get("content-type") || "", /^image\/svg\+xml/);
+      assert.match(icon.headers.get("cache-control") || "", /max-age=86400/);
+      assert.match(await icon.text(), /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"[^]*<path[^]*<\/svg>$/);
+    }
+  } finally {
+    await closeServer(server);
+  }
+});
+
 test("cron checks for new violations every 15 minutes", () => {
   assert.equal(CRON_SCHEDULE, "*/15 * * * *");
 });

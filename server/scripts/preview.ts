@@ -33,9 +33,6 @@ app.get("/map.json", (_req, res) => res.json(previewPins(fresh().rows)));
 app.get("/styles.css", (_req, res) => {
   res.type("css").send(applicationStyles());
 });
-app.get("/favicon.ico", (_req, res) => {
-  res.sendStatus(204);
-});
 
 app.use((req, res) => {
   let key = req.get("cookie")?.match(/(?:^|; *)daycare_preview=([\w-]+)/)?.[1];

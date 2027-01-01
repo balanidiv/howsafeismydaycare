@@ -13,11 +13,13 @@ const iconPaths = {
 };
 export const icon = (name: keyof typeof iconPaths) =>
   `<svg class="ic ${name}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${iconPaths[name]}</svg>`;
-const house = `<svg class="house" viewBox="0 0 48 46" aria-hidden="true">
+const housePaths = `
  <path d="M3 22Q1 24 1 20t3-5L19.4 2.6q4.7-3.85 9.1 0L34 7V4.7C34 2.9 35 2 37 2h2.3Q42 2 42 5v8.7l2.7 2.2Q48 18.8 46 21.5q-1.5 2-4.3 1L42 36q0 8-8.3 8H14.2Q6 44 6 36V22.3Z" fill="currentColor"/>
  <g fill="white"><rect x="15.7" y="18" width="4.1" height="6.4" rx="2"/><rect x="28.2" y="18" width="4.1" height="6.4" rx="2"/></g>
- <path d="M16.6 29q7.4 9 14.8 0" stroke="#fff" stroke-width="3.65" fill="none" stroke-linecap="round"/>
-</svg>`;
+ <path d="M16.6 29q7.4 9 14.8 0" stroke="#fff" stroke-width="3.65" fill="none" stroke-linecap="round"/>`;
+const house = `<svg class="house" viewBox="0 0 48 46" aria-hidden="true">${housePaths}</svg>`;
+export const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -5 56 56" color="#1c2329">
+ <rect x="-4" y="-5" width="56" height="56" rx="13" fill="#ccedff"/>${housePaths}</svg>`;
 export const wordmark = `<span class="brand">${house}HowSafe</span>`;
 // Construct the seal as a continuous scallop, with the type baseline on a separate arc.
 function rosette() {

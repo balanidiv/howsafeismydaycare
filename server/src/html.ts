@@ -50,6 +50,7 @@ export function layout(opts: {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(opts.title)}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content="${escapeHtml(desc)}" />
   ${opts.daycarePage
     ? `<link rel="preload" href="/fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin />
