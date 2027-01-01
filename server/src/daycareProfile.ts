@@ -20,6 +20,12 @@ function titleWords(value: string) {
 export function displayCity(value: string) {
   return titleWords(value).replace(/\bMc([a-z])/g, (_, initial) => "Mc" + initial.toUpperCase());
 }
+
+export function publicArea(facility: { city: string | null; zipcode?: string | null }) {
+  const city = displayCity(facility.city?.trim() || "");
+  const zip = facility.zipcode?.trim().match(/^\d{5}/)?.[0] || "";
+  return [city, `TX ${zip}`.trim()].filter(Boolean).join(", ");
+}
 export function recordAddress(source: string, city: string | undefined) {
   if (!city) return source;
   const match = /^(.*) TX-\s*(\d{5})(?:[ -]\d{4})?$/i.exec(source);
@@ -31,9 +37,13 @@ export function recordAddress(source: string, city: string | undefined) {
 export function googleReviews(facility: FacilityRow, sample: boolean, listing?: GoogleListing) {
   const profile = googleProfile(facility, listing);
   if (!profile) return "";
-  const href = sample ? `/demo/profile/${encodeURIComponent(facility.operation_number)}` : profile.href;
+  // Matching may need the street internally. Never publish a home street in a Maps URL.
+  const maps = new URL(profile.href);
+  if (facility.operation_type !== "Licensed Center")
+    maps.searchParams.set("query", `${facility.operation_name}, ${publicArea(facility)}`);
+  const href = sample ? `/demo/profile/${encodeURIComponent(facility.operation_number)}` : maps.href;
   const attributes = sample ? 'title="Google profile demo"' : 'target="_blank" rel="noopener noreferrer"';
-  if (!listing || !new URL(profile.href).searchParams.has("query_place_id")) {
+  if (!listing || !maps.searchParams.has("query_place_id")) {
     return `<a class="google-profile" href="${esc(href)}" ${attributes}>${profile.label} ${icon("out")}</a>`;
   }
   const value = Number(listing.rating.toFixed(1));

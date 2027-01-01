@@ -2,7 +2,7 @@ import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js
 import { compareBar, compareToggle, reportPanel, shareTools } from "./parentTools.js";
 import { trendPanel } from "./inspectionTrend.js";
 import { directorySeal, icon, stamp } from "./daycareIcons.js";
-import { careAges, careDays, daycareDetails, displayCity, googleReviews, hoursOfDay, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
+import { careAges, careDays, daycareDetails, displayCity, googleReviews, hoursOfDay, publicArea, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
 import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
 import { directorySuffix, hasDirectoryFilters, type DirectoryQuery } from "./directoryQuery.js";
 import { directoryControls, distanceLabel } from "./directoryControls.js";
@@ -128,7 +128,7 @@ export function renderHome(opts: DirectoryQuery & {
       const name = facility.operation_name || `Daycare #${facility.operation_number}`;
       const city = facility.city?.trim();
       const zip = zipOf(facility);
-      const loc = [city && displayCity(city), `TX ${zip}`.trim()].filter(Boolean).join(", ");
+      const loc = publicArea(facility);
       // Distinguish campuses of one center without listing residential street addresses here.
       const center = facility.operation_type === "Licensed Center";
       const address = center && facility.location_address
@@ -335,6 +335,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
       )
     : missingFinding ? "" : '<p class="muted">The available records list no findings. Check the inspection history below.</p>';
 
+  const center = facility.operation_type === "Licensed Center";
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "ChildCare",
@@ -343,7 +344,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
     sameAs: hhsc,
     address: {
       "@type": "PostalAddress",
-      streetAddress: facility.address_line || facility.location_address,
+      streetAddress: center ? facility.address_line || facility.location_address : undefined,
       addressLocality: facility.city,
       addressRegion: "TX",
       postalCode: zip,
@@ -405,8 +406,10 @@ export function renderFacilityPage(opts: DirectoryQuery & {
     .join("");
   const name = facility.operation_name || "Facility";
   const city = facility.city?.trim();
-  const originalAddress = displayAddress(facility.location_address || facility.address_line, zip);
-  const address = recordAddress(originalAddress, city);
+  const originalAddress = center
+    ? displayAddress(facility.location_address || facility.address_line, zip)
+    : publicArea(facility);
+  const address = center ? recordAddress(originalAddress, city) : originalAddress;
   const backLabel = city && (opts.q || opts.city)?.trim().toLowerCase() === city.toLowerCase()
     ? escapeHtml(displayCity(city)) + " daycares" : "Back to results";
   const status = licenseStatus(facility);

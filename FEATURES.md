@@ -8,6 +8,7 @@
 - Find care within a chosen distance of a ZIP, a Texas street address or your current location. Distances to ZIP and city areas are approximate. Narrow results by age, care type, grade and hours, including custom drop-off and pickup times.
 - Compare up to three daycares in one tab. Share a public record or a comparison and print it with the browser. Shared links omit your location and search.
 - View licensed centers, licensed and registered homes and listed family homes. See operating status, temporary closures, location, capacity, ages, schedule, corrective and adverse actions and the link to Texas HHSC. Archived records retain the last known information.
+- Home-based care shows a city and five-digit ZIP. Follow the Texas license link to confirm the address. Licensed centers show their published streets.
 - The daycare page uses Allo and a clickable grade stamp. Select a date or switch to a list to see the last 730 days. Reports and assessments are labeled separately from inspections. Full history includes older activities and findings without a valid date.
 - Open Google Maps by daycare name and address. When enabled, the record shows fractional stars and the overall count for a matched Google Place. The same average can supply the Google reviews portion of the grade. The fictional demo lets you change the rating and count.
 - See risk levels, standards and findings. Correction at inspection, correction dates and state verification are separate. The record flags missing evidence, pending results, severe findings and inconsistent dates.

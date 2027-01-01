@@ -1,6 +1,6 @@
 import { FOLLOW_LIMIT, SMS_CONSENT, SUPPORT_EMAIL, billingConfigured, smsConfigured } from "./config.js";
 import { escapeHtml as esc, layout } from "./html.js";
-import { recordAddress } from "./daycareProfile.js";
+import { publicArea, recordAddress } from "./daycareProfile.js";
 import type { FacilityRow } from "./queries.js";
 
 export type Account = {
@@ -18,9 +18,10 @@ export type Account = {
   emailBlocked?: boolean;
 };
 export type Saved = Pick<FacilityRow, "operation_number" | "operation_name" | "city">
-  & Partial<Pick<FacilityRow, "address_line" | "location_address">>;
+  & Partial<Pick<FacilityRow, "address_line" | "location_address" | "operation_type" | "zipcode">>;
 
 function address(r: Saved) {
+  if (r.operation_type !== "Licensed Center") return `${publicArea(r)} · Operation #${r.operation_number}`;
   if (r.location_address) return recordAddress(r.location_address, r.city ?? undefined);
   return r.address_line ? [r.address_line, r.city].filter(Boolean).join(", ")
     : [r.city, `Operation #${r.operation_number}`].filter(Boolean).join(" · ");

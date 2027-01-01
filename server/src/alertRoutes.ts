@@ -201,7 +201,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       const page = /^[1-9]\d{0,5}$/.test(String(req.query.page)) ? Number(req.query.page) : 1;
       const saved = (
         await db().query(
-          `SELECT s.operation_number,f.operation_name,f.city,f.address_line,f.location_address
+          `SELECT s.operation_number,f.operation_name,f.city,f.operation_type,f.zipcode,f.address_line,f.location_address
       FROM subscriptions s LEFT JOIN facilities f ON f.operation_number=s.operation_number
       WHERE subscriber_id=$1 ORDER BY s.id`,
           [account.id],

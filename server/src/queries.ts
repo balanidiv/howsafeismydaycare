@@ -354,7 +354,7 @@ export function facilityRecord(
     operation_id: facility.operation_id,
     name: facility.operation_name,
     type: facility.operation_type,
-    address: facility.location_address || facility.address_line,
+    address: facility.operation_type === "Licensed Center" ? facility.location_address || facility.address_line : null,
     city: facility.city,
     zip: String(facility.zipcode || "").slice(0, 5),
     county: facility.county,

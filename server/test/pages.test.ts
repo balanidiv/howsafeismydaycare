@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dashboard } from "../src/alertPages.js";
 import { renderFacilityPage, renderHome } from "../src/pages.js";
-import type { FacilityRow, InspectionRow, ViolationRow } from "../src/queries.js";
+import { facilityRecord, type FacilityRow, type InspectionRow, type ViolationRow } from "../src/queries.js";
 
 function facility(over: Partial<FacilityRow> = {}): FacilityRow {
   return {
@@ -210,6 +210,35 @@ test("directory keeps residential streets private and leaves live review grades 
   assert.match(html, /Austin, TX 78745/);
   assert.match(html, /View grade and record/);
   assert.doesNotMatch(html, /123 Main|1 Main|class="stamp |class="directory-grade"/i);
+});
+
+test("home records, structured data, Maps queries and alert lists omit streets and ZIP extensions", () => {
+  for (const type of ["Licensed Child-Care Home", "Registered Child-Care Home", "Listed Family Home"]) {
+    const home = facility({ operation_type: type });
+    const html = renderFacilityPage({ env: {}, facility: home, inspections: [inspection], violations: [] });
+    assert.match(html, /Austin, TX 78745/);
+    assert.match(html, /operationId=95997/);
+    assert.match(html, /Find on Google Maps/);
+    assert.doesNotMatch(html, /streetAddress|123[+ ]MAIN|1[+ ]MAIN|4304/i);
+    const maps = /class="google-profile" href="([^"]+)"/.exec(html)?.[1];
+    assert.ok(maps);
+    assert.equal(new URL(maps.replaceAll("&amp;", "&")).searchParams.get("query"), "Example Care, Austin, TX 78745");
+    const record = facilityRecord(home, [inspection], []);
+    assert.equal(record.address, null);
+    assert.equal(record.zip, "78745");
+    const alerts = dashboard({
+      env: {}, account: { id: "user", email: "test@example.org", paid: false, customer: false,
+        delivery: "email", verifying: false, phone: null },
+      saved: [home], results: [home], q: "Example", page: 1, updates: [], notice: "",
+    });
+    assert.match(alerts, /Austin, TX 78745 · Operation #112236/);
+    assert.doesNotMatch(alerts, /123 MAIN|1 MAIN|4304/i);
+  }
+  const center = facility();
+  const html = renderFacilityPage({ env: {}, facility: center, inspections: [inspection], violations: [] });
+  assert.match(html, /"streetAddress":"1 Main"/);
+  assert.match(html, /123 Main St, Austin, TX 78745/);
+  assert.equal(facilityRecord(center, [], []).address, center.location_address);
 });
 
 test("neither page awards an A without a recent inspection", () => {
