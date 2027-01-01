@@ -2645,7 +2645,8 @@ THIS SOFTWARE.
       ${e?'<a href="#state-record">All state records</a>':`<a href="${It}">Check license status</a>`}
       <a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
     </nav>
-  </footer>`}function me(e){let t=e.description||"Search Texas daycare licenses, inspections and violations from Texas HHSC.",n=e.jsonLd?`<script type="application/ld+json">${JSON.stringify(e.jsonLd).replace(/</g,"\\u003c")}<\/script>`:"",r=e.canonicalPath?`<link rel="canonical" href="${R(Ot(e.env)+e.canonicalPath)}" />`:"",L=e.alertsPage&&e.env&&I4(e.env)?`<script defer crossorigin="anonymous" data-clerk-publishable-key="${R(e.env.CLERK_PUBLISHABLE_KEY)}"
+  </footer>`}function me(e){let t=e.description||"Search Texas daycare licenses, inspections and violations from Texas HHSC.",n=e.jsonLd?`<script type="application/ld+json">${JSON.stringify(e.jsonLd).replace(/</g,"\\u003c")}<\/script>`:"",r=e.canonicalPath?`<link rel="canonical" href="${R(Ot(e.env)+e.canonicalPath)}" />`:"",L=e.googleSiteVerification?.trim(),i=L&&/^[A-Za-z0-9_-]+$/.test(L)?`
+  <meta name="google-site-verification" content="${L}" />`:"",o=e.alertsPage&&e.env&&I4(e.env)?`<script defer crossorigin="anonymous" data-clerk-publishable-key="${R(e.env.CLERK_PUBLISHABLE_KEY)}"
        src="${P4(e.env)}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"><\/script>
        <script defer src="/alerts/client.js"><\/script>`:"";return`<!doctype html>
 <html lang="en">
@@ -2653,7 +2654,7 @@ THIS SOFTWARE.
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${R(e.title?`${e.title} \xB7 ${re}`:re)}</title>
-  <meta name="application-name" content="${re}" />
+  <meta name="application-name" content="${re}" />${i}
   <meta property="og:site_name" content="${re}" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content="${R(t)}" />
@@ -2662,7 +2663,7 @@ THIS SOFTWARE.
   <script type="module" src="/daycare-client.js"><\/script>`:'<link rel="stylesheet" href="/styles.css" />'}
   ${r}
   ${n}
-  ${L}
+  ${o}
 </head>
 <body>
   <a href="#content" class="skip">Skip to content</a>
@@ -2879,7 +2880,7 @@ THIS SOFTWARE.
             </div>
             <div class="list-pane">${Y1}${m}</div>${f}`:`<div class="empty-search">${d}</div>`)}
     </section>
-  </main>`;return me({jsonLd:a?{"@context":"https://schema.org","@type":"WebSite",name:re,url:Ot(e.env)+"/"}:void 0,body:_,env:e.env,canonicalPath:"/"})}function N2(e){let{facility:t}=e,n=e.inspections.map(F=>({...F,...F.raw})),r=e.violations.map(F=>({...F,...F.raw})),L=Date.now(),i=new Map(n.map(F=>[F.activity_id,F.activity_date])),o=F=>F.activity_id?Date.parse(i.get(F.activity_id)||""):NaN,a=F=>o(F)<=L,c=new Set(r.filter(a).map(F=>F.activity_id)),l=r.filter(F=>String(F.standard_risk_level).trim().toUpperCase()==="HIGH"&&!a(F)).length,s=U4(t,e.googleListing),{grade:u,driver:f,scoringReviews:d}=qe(t,e.inspections,e.violations,L,s),p=!!t.removed_from_source,m=p?"g-closed":u.cls,M=E2(t),_=Ht(t.operation_id),b=e.sample===!0,x=b&&d?.points!=null?T5(e,u,L):"",S=b?'href="#state-record"':`href="${R(_)}" target="_blank" rel="noopener"`,v=Z4(n),$=F=>/^y(es)?$/i.test(F||"")?"Yes":/^no?$/i.test(F||"")?"No":R(F||"Not listed"),k=u.missingFinding,P=Wt,q=F=>{let ue=$(F.violation_found);return c.has(F.activity_id)&&ue!=="Yes"?"Violation linked to this activity":`Violation found? ${ue}`},C=n.length?S2(n.map(F=>`<div class="activity-row">
+  </main>`;return me({jsonLd:a?{"@context":"https://schema.org","@type":"WebSite",name:re,url:Ot(e.env)+"/"}:void 0,body:_,env:e.env,canonicalPath:"/",googleSiteVerification:a?e.env?.GOOGLE_SITE_VERIFICATION:void 0})}function N2(e){let{facility:t}=e,n=e.inspections.map(F=>({...F,...F.raw})),r=e.violations.map(F=>({...F,...F.raw})),L=Date.now(),i=new Map(n.map(F=>[F.activity_id,F.activity_date])),o=F=>F.activity_id?Date.parse(i.get(F.activity_id)||""):NaN,a=F=>o(F)<=L,c=new Set(r.filter(a).map(F=>F.activity_id)),l=r.filter(F=>String(F.standard_risk_level).trim().toUpperCase()==="HIGH"&&!a(F)).length,s=U4(t,e.googleListing),{grade:u,driver:f,scoringReviews:d}=qe(t,e.inspections,e.violations,L,s),p=!!t.removed_from_source,m=p?"g-closed":u.cls,M=E2(t),_=Ht(t.operation_id),b=e.sample===!0,x=b&&d?.points!=null?T5(e,u,L):"",S=b?'href="#state-record"':`href="${R(_)}" target="_blank" rel="noopener"`,v=Z4(n),$=F=>/^y(es)?$/i.test(F||"")?"Yes":/^no?$/i.test(F||"")?"No":R(F||"Not listed"),k=u.missingFinding,P=Wt,q=F=>{let ue=$(F.violation_found);return c.has(F.activity_id)&&ue!=="Yes"?"Violation linked to this activity":`Violation found? ${ue}`},C=n.length?S2(n.map(F=>`<div class="activity-row">
             <strong>${R(F.activity_type||"Activity")}</strong>
             <span>${P(F.activity_date)}${Date.parse(F.activity_date||"")>L?" (future date)":""}</span>
             <span>${q(F)}</span>

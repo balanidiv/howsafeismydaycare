@@ -211,6 +211,7 @@ export function renderHome(opts: DirectoryQuery & {
     body,
     env: opts.env,
     canonicalPath: "/",
+    googleSiteVerification: home ? opts.env?.GOOGLE_SITE_VERIFICATION : undefined,
   });
 }
 

@@ -82,6 +82,7 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Railway Postgres plugin URL |
 | `PUBLIC_BASE_URL` | yes in prod | Set to https://safedaycares.com for canonical URLs, sign-in and email. Alternate hosts redirect here. Health, MCP, signed hooks and one-click unsubscribe POSTs stay on the requested host. |
+| `GOOGLE_SITE_VERIFICATION` | no | On the production web service, set the public `content` value from the Google Search Console HTML tag. Keep it set so Google can recheck the homepage. |
 | `SODA_APP_TOKEN` | no | Socrata app token; polite `$limit`/`$offset` still applies |
 | `RESEND_API_KEY` | no | If unset (or `ALERTS_FROM` unset), alerts stay dark |
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |

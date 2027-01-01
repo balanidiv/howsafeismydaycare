@@ -54,6 +54,7 @@ export function layout(opts: {
   alertsPage?: boolean;
   daycarePage?: boolean;
   canonicalPath?: string;
+  googleSiteVerification?: string;
 }): string {
   const desc =
     opts.description || "Search Texas daycare licenses, inspections and violations from Texas HHSC.";
@@ -62,6 +63,10 @@ export function layout(opts: {
     : "";
   const canonical = opts.canonicalPath
     ? `<link rel="canonical" href="${escapeHtml(publicBaseUrl(opts.env) + opts.canonicalPath)}" />`
+    : "";
+  const token = opts.googleSiteVerification?.trim();
+  const verification = token && /^[A-Za-z0-9_-]+$/.test(token)
+    ? `\n  <meta name="google-site-verification" content="${token}" />`
     : "";
   const accountScripts = opts.alertsPage && opts.env && hostedAccounts(opts.env)
     ? `<script defer crossorigin="anonymous" data-clerk-publishable-key="${escapeHtml(opts.env.CLERK_PUBLISHABLE_KEY)}"
@@ -73,7 +78,7 @@ export function layout(opts: {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(opts.title ? `${opts.title} · ${SITE_NAME}` : SITE_NAME)}</title>
-  <meta name="application-name" content="${SITE_NAME}" />
+  <meta name="application-name" content="${SITE_NAME}" />${verification}
   <meta property="og:site_name" content="${SITE_NAME}" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content="${escapeHtml(desc)}" />

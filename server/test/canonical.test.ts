@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { canonicalFromEnv, canonicalLocation, isCanonicalExempt } from "../src/canonical.js";
 import { llmsTxt, robotsTxt } from "../src/html.js";
+import { renderAbout, renderHome } from "../src/pages.js";
 import { repoRoot } from "../src/paths.js";
 import { buildSitemapIndex } from "../src/sitemap.js";
 
@@ -51,6 +52,24 @@ test("robots, llms, and sitemap urls come from PUBLIC_BASE_URL", () => {
   assert.equal(robots.includes("railway.app"), false);
   assert.equal(llms.includes("github.io"), false);
   assert.equal(built.index.includes("railway.app"), false);
+});
+
+test("only the directory homepage includes the configured Search Console tag in its head", () => {
+  const env = { GOOGLE_SITE_VERIFICATION: "  Example_ABC-123  " };
+  const home = renderHome({ rows: [], env });
+  const tag = '<meta name="google-site-verification" content="Example_ABC-123" />';
+  assert.ok(home.slice(home.indexOf("<head>"), home.indexOf("</head>")).includes(tag));
+  assert.equal(home.match(/google-site-verification/g)?.length, 1);
+  assert.doesNotMatch(renderHome({ rows: [], env, q: "Austin" }), /google-site-verification/);
+  assert.doesNotMatch(renderHome({ rows: [], env, page: 2 }), /google-site-verification/);
+  assert.doesNotMatch(renderAbout(env), /google-site-verification/);
+});
+
+test("missing or malformed Search Console values add no markup", () => {
+  for (const value of [undefined, "  ", 'bad"><script>injected</script>']) {
+    const env = { GOOGLE_SITE_VERIFICATION: value };
+    assert.doesNotMatch(renderHome({ rows: [], env }), /google-site-verification|injected/);
+  }
 });
 
 test("GitHub Pages html stubs redirect to safedaycares.com", () => {
