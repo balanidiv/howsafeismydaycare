@@ -43,6 +43,8 @@ The worker sends from a verified address under `alerts.safedaycares.com`. Cloudf
 
 The worker saves up to 80 finding IDs per pending email and retries that group before later findings. [Resend deduplicates the same request for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys). Check the provider log before replaying an older uncertain send. The app caps transactional email at 100 per UTC day. An unsubscribe clears follows. Opting back in or changing the verified address invalidates older unsubscribe links.
 
+The worker counts an email as sent when Resend returns a successful response with a message ID. A missing receipt leaves that batch pending for the next check. This confirms acceptance by Resend. Verify delivery separately in the provider log and the intended inbox.
+
 ## Verify a release
 
 1. Run `node test/grade.test.js` at the repository root. Run `npm ci`, `npm run build` and `npm test` in `server/`. Set `TEST_DATABASE_URL` only to a **disposable PostgreSQL database**. The tests clear fixture tables.

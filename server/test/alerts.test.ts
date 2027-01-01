@@ -72,7 +72,7 @@ test("Resend receives an idempotency header outside the message body", async () 
       assert.ok(!String(init?.body).includes("tx-violations/example"));
       assert.equal(JSON.parse(String(init?.body)).reply_to, "support@safedaycares.com");
       assert.equal(JSON.parse(String(init?.body)).text, "Example in plain text");
-      return new Response("{}", { status: 200 });
+      return Response.json({ id: "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794" });
     };
     await defaultSendEmail({ RESEND_API_KEY: "test" })({
       idempotencyKey: "tx-violations/example",
@@ -83,6 +83,27 @@ test("Resend receives an idempotency header outside the message body", async () 
       text: "Example in plain text",
     });
     assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a successful HTTP status without a Resend receipt is not a successful send", async () => {
+  const { defaultSendEmail } = await import("../src/alerts.js");
+  const original = globalThis.fetch;
+  const send = defaultSendEmail({ RESEND_API_KEY: "test" });
+  try {
+    for (const body of ["", "<html>error</html>", "null", "{}", '{"id":123}', '{"id":"  "}']) {
+      globalThis.fetch = async () => new Response(body, { status: 200 });
+      await assert.rejects(send({
+        idempotencyKey: "tx-violations/receipt",
+        from: "alerts@example.org",
+        to: "parent@example.org",
+        subject: "Update",
+        html: "Example",
+        text: "Example",
+      }), /Resend.*message ID/);
+    }
   } finally {
     globalThis.fetch = original;
   }

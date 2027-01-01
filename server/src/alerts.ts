@@ -27,6 +27,7 @@ export function defaultSendEmail(env: NodeJS.ProcessEnv = process.env): SendEmai
     if (!key) throw new Error("RESEND_API_KEY missing");
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      redirect: "error",
       signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Bearer ${key}`,
@@ -45,6 +46,11 @@ export function defaultSendEmail(env: NodeJS.ProcessEnv = process.env): SendEmai
     });
     if (!res.ok) {
       throw new Error(`Resend ${res.status}`);
+    }
+    // Leave the batch pending for an idempotent retry if acceptance is uncertain.
+    const receipt = await res.json().catch(() => null) as { id?: unknown } | null;
+    if (typeof receipt?.id !== "string" || !receipt.id.trim()) {
+      throw new Error("Resend response missing message ID");
     }
   };
 }

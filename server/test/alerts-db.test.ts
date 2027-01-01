@@ -1275,7 +1275,9 @@ dbTest("a signed Google follow gets only new Texas violations, including a retry
       assert.equal(opts?.method, "POST");
       const headers = new Headers(opts.headers);
       attempts.push({ key: headers.get("Idempotency-Key")!, body: JSON.parse(String(opts.body)) });
-      return new Response("{}", { status: attempts.length === 1 ? 503 : 200 });
+      if (attempts.length === 1) return new Response("{}", { status: 503 });
+      if (attempts.length === 2) return Response.json({});
+      return Response.json({ id: "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794" });
     };
     assert.equal((await tick()).alerts?.sent, 0);
     const guest = await app.post("/alerts/add", { number: "100" });
@@ -1299,15 +1301,22 @@ dbTest("a signed Google follow gets only new Texas violations, including a retry
       standard_number_description: "Published standard", narrative: "Private narrative" });
     assert.equal((await tick()).alerts?.failed, 1);
     assert.equal((await health()).checks.delivery, false);
+    const missingReceipt = await tick();
+    assert.equal(missingReceipt.alerts?.failed, 1);
+    assert.equal(missingReceipt.alerts?.sent, 0);
+    assert.equal((await health()).checks.delivery, false);
+    assert.equal((await db().query("SELECT 1 FROM email_log WHERE kind='digest'")).rowCount, 0);
     const retry = await tick();
     assert.equal(retry.reason, "unchanged");
     assert.equal(retry.alerts?.sent, 1);
     assert.equal((await health()).ready, true);
     assert.equal((await tick()).alerts?.sent, 0);
-    assert.equal(attempts.length, 2);
+    assert.equal(attempts.length, 3);
     assert.ok(attempts[0].key);
     assert.deepEqual(attempts[1], attempts[0]);
-    const { body } = attempts[1];
+    assert.deepEqual(attempts[2], attempts[0]);
+    assert.equal((await db().query("SELECT 1 FROM email_log WHERE kind='digest'")).rowCount, 1);
+    const { body } = attempts[2];
     assert.deepEqual(body.to, [app.email]);
     assert.equal(body.reply_to, SUPPORT_EMAIL);
     assert.match(body.html, /Published standard/);
@@ -1326,7 +1335,7 @@ dbTest("a signed Google follow gets only new Texas violations, including a retry
     assert.equal(await count(), 0);
     violations.push({ ...violations[0], non_compliance_id: "new-after-unsubscribe" });
     assert.equal((await tick()).alerts?.sent, 0);
-    assert.equal(attempts.length, 2);
+    assert.equal(attempts.length, 3);
   } finally {
     process.env = originalEnv;
     globalThis.fetch = originalFetch;
