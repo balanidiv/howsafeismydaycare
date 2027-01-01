@@ -1,8 +1,11 @@
 import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js";
+import { compareBar, compareToggle, reportPanel, shareTools } from "./parentTools.js";
+import { trendPanel } from "./inspectionTrend.js";
 import { directorySeal, icon, stamp } from "./daycareIcons.js";
-import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
+import { careAges, careDays, daycareDetails, displayCity, googleReviews, hoursOfDay, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
 import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
-import { directorySuffix, type DirectoryQuery } from "./directoryQuery.js";
+import { directorySuffix, hasDirectoryFilters, type DirectoryQuery } from "./directoryQuery.js";
+import { directoryControls, distanceLabel } from "./directoryControls.js";
 import { rubric } from "./rubric.js";
 import { HHSC_SEARCH, SITE_NAME, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
@@ -73,8 +76,11 @@ function history(items: string[], label: string) {
 export function renderHome(opts: DirectoryQuery & {
   offset?: number;
   hasNext?: boolean;
+  nearbyLookup?: boolean;
   rows: Array<{
     facility: FacilityRow;
+    miles?: number;
+    precision?: string;
     googleListing?: GoogleListing;
     gradeOnOpen?: boolean;
     inspections: InspectionRow[];
@@ -85,8 +91,11 @@ export function renderHome(opts: DirectoryQuery & {
 }): string {
   const { q, city, page = 1, offset = 0, hasNext = false } = opts;
   const term = q || city || "";
-  const home = !term && page === 1;
-  const searchSuffix = (page: number) => escapeHtml(directorySuffix({ q, city, page }));
+  const filtered = hasDirectoryFilters(opts);
+  const home = !term && !filtered && page === 1;
+  const heading = opts.near ? "Nearby daycares" : q ? "Search results"
+    : escapeHtml(displayCity(city || (filtered ? "Texas" : "Austin"))) + " daycares";
+  const searchSuffix = (page: number) => escapeHtml(directorySuffix({ ...opts, page }));
   const count = opts.rows.length;
   const range = count === 1 ? `Result ${offset + 1}` : `Showing ${offset + 1}–${offset + count}`;
   const status = hasNext || page > 1 ? range : `${count} ${count === 1 ? "match" : "matches"}`;
@@ -102,12 +111,16 @@ export function renderHome(opts: DirectoryQuery & {
   const empty =
     page > 1
       ? `<h2>No more results</h2><a href="/${searchSuffix(1)}">Back to the first page</a>`
+      : filtered
+      ? `<h2>No matching daycares</h2>
+       <p>${opts.near ? "Try a larger radius or remove a filter." : "Try removing a filter or changing your search."}</p>
+       <a href="/${escapeHtml(directorySuffix({ q, city }))}">Clear all filters</a>`
       : `<h2>${term ? `No Texas matches for “${escapeHtml(term)}”` : "No Austin records to show"}</h2>
        <p>We cover Texas only. Try a daycare name, city, ZIP code or operation number.</p>
        <a href="${HHSC_SEARCH}">Search the official Texas directory ↗</a>`;
   const now = Date.now();
   const cards = opts.rows
-    .map(({ facility, inspections, violations, googleListing, gradeOnOpen }) => {
+    .map(({ facility, inspections, violations, googleListing, gradeOnOpen, miles, precision }) => {
       const { grade, driver } = gradeFacility(facility, inspections, violations, now, googleListing);
       const high = grade.uncorrectedHigh
         ? '<p class="critical">High-risk violation with no recorded correction date</p>'
@@ -123,6 +136,11 @@ export function renderHome(opts: DirectoryQuery & {
         : loc;
       const type = center ? "Licensed center" : facility.operation_type;
       const license = licenseStatus(facility);
+      const matchDetails = [
+        opts.age && careAges(facility.licensed_to_serve_ages),
+        opts.hours && careDays(facility.days_of_operation),
+        opts.hours && facility.hours_of_operation && hoursOfDay(facility.hours_of_operation),
+      ].filter(Boolean).join(" · ");
       const placeholder = grade.raw === null;
       const caption = placeholder ? "Limited data" : grade.provisional ? "Provisional" : "Grade";
       const gradeLabel = placeholder ? "No score available" : `${grade.label} ${grade.letter}, ${grade.score} out of 100`;
@@ -131,8 +149,9 @@ export function renderHome(opts: DirectoryQuery & {
       return `<article class="card${gradeOnOpen ? " grade-on-open" : ""}">
         <div class="card-main">
           <h3>${escapeHtml(name)}</h3>
-          <p class="location">${escapeHtml(address)}</p>
+          <p class="location">${distanceLabel(miles, precision)}${escapeHtml(address)}</p>
           <div class="file-kicker">
+            ${matchDetails ? `<span class="match-details">${escapeHtml(matchDetails)}</span>` : ""}
             ${type ? `<span>${escapeHtml(type)}</span>` : ""}
             <span>Operation #${escapeHtml(facility.operation_number)}</span>
             <strong class="${license === "Open" ? "operating" : "critical"}">${escapeHtml(license)}</strong>
@@ -144,7 +163,10 @@ export function renderHome(opts: DirectoryQuery & {
           ${caption}
         </div>`}
         ${gradeSummary(driver, last)}
-        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action} ${icon("forward")}</a>
+        <div class="result-actions">
+          <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action} ${icon("forward")}</a>
+          ${compareToggle(facility)}
+        </div>
       </article>`;
     })
     .join("");
@@ -162,7 +184,11 @@ export function renderHome(opts: DirectoryQuery & {
             <input id="q" name="q" type="search" enterkeyhint="search" value="${escapeHtml(term)}" />
             <button class="action" type="submit">Search</button>
           </div>
+          ${directoryControls(opts, opts.nearbyLookup)}
+          ${opts.grade && opts.rows.some((r) => r.gradeOnOpen)
+            ? '<p class="grade-note">This filter uses the directory grade. Google reviews may change the grade when you open a record.</p>' : ""}
         </form>
+        ${opts.nearbyLookup ? '<script defer src="/directory-client.js"></script>' : ""}
         ${home ? `<nav class="cities" aria-label="Browse Texas cities">
           ${["Austin", "Dallas", "Houston", "San Antonio"].map(city =>
             `<a href="/${escapeHtml(directorySuffix({ city }))}">${city}</a>`).join("")}
@@ -191,7 +217,7 @@ export function renderHome(opts: DirectoryQuery & {
         (count
           ? `<div class="result-meta">
               <div>
-                <h2>${q ? "Search results" : escapeHtml(displayCity(city || "Austin")) + " daycares"}</h2>
+                <h2>${heading}</h2>
                 <span class="tnum">${escapeHtml(status)}</span>
               </div>
               <a class="link" href="/about">${icon("info")} How we grade</a>
@@ -200,7 +226,7 @@ export function renderHome(opts: DirectoryQuery & {
           : `<div class="empty-search">${empty}</div>`)
       }
     </section>
-  </main>`;
+  </main>${compareBar()}`;
   return layout({
     jsonLd: home ? {
       "@context": "https://schema.org",
@@ -211,6 +237,8 @@ export function renderHome(opts: DirectoryQuery & {
     body,
     env: opts.env,
     canonicalPath: "/",
+    parentTools: true,
+    noIndex: !home,
     googleSiteVerification: home ? opts.env?.GOOGLE_SITE_VERIFICATION : undefined,
   });
 }
@@ -330,7 +358,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
     removed,
   });
   const noScore = grade.raw === null;
-  const gradeHeading = noScore ? "Provisional grade" : grade.label;
+  const gradeHeading = noScore ? "Limited data" : grade.label;
   const points = noScore
     ? "No score"
     : `${grade.letter} · ${grade.score} out of 100`;
@@ -339,7 +367,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
   );
   const missingList = new Intl.ListFormat("en-US").format(missing);
   const coverage = noScore
-    ? "C is a placeholder. There is too little evidence to assess care quality or give a score."
+    ? "There isn’t enough evidence to calculate a grade. No score means the available records are limited."
     : !missing.length
       ? "All five sources contributed."
       : `Available sources cover ${grade.coverage}% of the usual weight. This grade excludes ${escapeHtml(missingList)}.`;
@@ -398,7 +426,10 @@ export function renderFacilityPage(opts: DirectoryQuery & {
   <main id="content" class="wrap provider-record" tabindex="-1">
     ${removedBanner}
     <header class="intro${name.length > 30 ? " longer" : ""}">
-      <a class="back-link" href="/${escapeHtml(directorySuffix(opts))}">${backLabel}</a>
+      <div class="parent-actions">
+        <a class="back-link" data-directory href="/${escapeHtml(directorySuffix(opts))}">${backLabel}</a>
+        ${shareTools("/tx/" + encodeURIComponent(facility.operation_number), facility)}
+      </div>
       <div class="title">
         ${!removed && status !== "Open" ? `<p class="closed critical">${status === "Unknown" ? "Status unknown" : escapeHtml(status)}</p>` : ""}
         <h1>${escapeHtml(name)}</h1>
@@ -426,10 +457,12 @@ export function renderFacilityPage(opts: DirectoryQuery & {
           ${!sample ? '<a class="link archive-link" href="#state-record">Full history</a>' : ""}
         </div>
       </section>
-      <div class="subscription">${alertsHtml}</div>
+      <div class="subscription">${alertsHtml}${reportPanel(facility, sample)}</div>
+      ${trendPanel(inspections, violations, now)}
       ${daycareDetails(facility, officialUrl, commaList(facility.licensed_to_serve_ages, "Not listed"), commaList(facility.days_of_operation, ""))}
     </div>
   </main>
+  ${compareBar()}
   ${siteFooter({ sample, checked, record: true })}
   <div class="wrap supplements">
     <section id="score" tabindex="-1" aria-label="${SITE_NAME} grade details">
@@ -481,6 +514,7 @@ export function renderFacilityPage(opts: DirectoryQuery & {
     title: facility.operation_name || "Facility",
     jsonLd: sample ? undefined : jsonLd,
     daycarePage: true,
+    parentTools: true,
     body,
     canonicalPath: `/tx/${encodeURIComponent(facility.operation_number)}`,
     env: opts.env,
@@ -498,7 +532,7 @@ export function renderAbout(env: NodeJS.ProcessEnv = process.env): string {
       <section class="record-section">
         <h2>When evidence is limited</h2>
         <p><strong>Provisional grade</strong> means a source is missing, no inspection could be scored, an activity reports a violation without finding details, or a finding has no valid matching activity date. An inspection that reports a violation counts against the inspection score. Only published, dated findings contribute to the violation count and severity. Even an A can be provisional.</p>
-        <p><strong>A provisional C with no score</strong> is a placeholder. We have too little information to assess this daycare.</p>
+        <p><strong>No score</strong> means there isn’t enough evidence to calculate a grade. The badge shows a dash. A C always has a score from 70 to 79.</p>
       </section>
 
       <section class="record-section">

@@ -574,3 +574,40 @@ test("both aliases preserve path and query over HTTPS and POST callbacks avoid r
     await closeServer(server);
   }
 });
+
+test("nearby accepts explicit same-origin requests, limits lookups and never echoes a street", async () => {
+  const origin = "https://example.org";
+  let calls = 0;
+  const addressFetch: typeof fetch = async () => {
+    ++calls;
+    if (calls === 2) throw new Error("private request address");
+    return Response.json({ result: { addressMatches: calls === 1 ? [
+      { addressComponents: {state: "TX"}, coordinates: {x: -97.743581, y: 30.27472} },
+    ] : [] } });
+  };
+  const server = await listen(createApp({ PUBLIC_BASE_URL: origin }, { addressFetch }));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/nearby/address`;
+  const post = (address: string, from = origin) => fetch(url, {
+    method: "POST", headers: { origin: from, "Content-Type": "application/json" },
+    body: JSON.stringify({address}),
+  });
+  const sample = "123 Example St, Austin TX";
+  try {
+    assert.equal((await post(sample, "https://elsewhere.test")).status,403);
+    assert.equal((await post("example@example.com")).status,400);
+    assert.equal((await post(sample.repeat(100))).status,413);
+    assert.equal(calls,0);
+    const point = await post(sample);
+    assert.equal(point.status,200);
+    assert.equal(point.headers.get("cache-control"),"no-store");
+    assert.deepEqual(await point.json(),{point:[-97.74,30.27]});
+    const unavailable = await post(sample);
+    assert.equal(unavailable.status,503);
+    assert.doesNotMatch(await unavailable.text(), /private|Example/);
+    for (let i=0;i<7;i++) assert.equal((await post(sample)).status,422);
+    const limit = await post(sample);
+    assert.equal(limit.status,429);
+    assert.ok(limit.headers.has("retry-after"));
+    assert.equal(calls,9);
+  } finally { await closeServer(server); }
+});

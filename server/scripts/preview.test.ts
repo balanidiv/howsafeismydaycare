@@ -74,3 +74,50 @@ test("five free demo follows, email preview and unsubscribe survive a JSON round
   post("/demo/reset");
   assert.equal(state.signedIn, false);
 });
+
+test("sample licensing updates use the email template only for opted-in, followed daycares", () => {
+  let state = fresh();
+  const number = "900001";
+  const post = (path: string, args: Record<string, string> = {}) => {
+    state = JSON.parse(JSON.stringify(state));
+    return previewRouter(state, { method: "POST", path, args });
+  };
+  const get = (path: string) => {
+    const result = previewRouter(state, { method: "GET", path, args: {} });
+    assert.ok("html" in result);
+    return result.html;
+  };
+  const close = () => post("/demo/update", { change: "temporarily_closed", number });
+  post("/demo/google");
+  post("/alerts/add", { number });
+  assert.deepEqual(close(), { redirect: "/alerts" });
+  assert.equal(state.updates.length, 0);
+  post("/alerts/status", { enabled: "1" });
+  assert.match(get("/alerts"), /Simulate update/);
+  assert.deepEqual(close(), { redirect: "/demo/email" });
+  const mail = get("/demo/email");
+  assert.match(mail, /Texas daycare status update/);
+  assert.match(mail, /Temporarily closed/);
+  assert.match(mail, /href="\/tx\/900001"/);
+  assert.doesNotMatch(mail, /New moderate finding|token=|api\.resend\.com/);
+  assert.match(get("/tx/" + number), /Temporarily closed/);
+  close();
+  assert.equal(state.updates.length, 1, "do not repeat an unchanged closure");
+  post("/alerts/add", { number: "900002" });
+  post("/alerts/remove", { number });
+  assert.equal(state.statusAlerts, true);
+  assert.equal(state.updates.length, 0);
+  assert.deepEqual(close(), { redirect: "/alerts" });
+  post("/demo/update", { change: "adverse_action", number: "900002" });
+  assert.match(get("/demo/email"), /New adverse action/);
+  assert.doesNotMatch(get("/demo/email"), /License suspension/);
+  post("/alerts/status", { enabled: "0" });
+  assert.equal(state.updates.length, 0);
+  post("/alerts/status", { enabled: "1" });
+  post("/alerts/remove", { number: "900002" });
+  post("/alerts/add", { number });
+  assert.equal(state.statusAlerts, false);
+  post("/alerts/status", { enabled: "1" });
+  post("/unsubscribe");
+  assert.equal(state.statusAlerts, false);
+});

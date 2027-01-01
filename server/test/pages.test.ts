@@ -244,7 +244,7 @@ test("a stale inspection or a high finding without an activity cannot earn an A"
     const row = {facility:facility(),inspections:[{...inspection,activity_date:date,
       raw:{activity_type:"INSPECTION",activity_date:date,activity_id:"a1"}}],
       violations:date===recent?[{...severe,raw:{activity_id:"other",standard_risk_level:"High"}}]:[]};
-    assert.match(renderFacilityPage({...row,env:{}}),/Provisional grade/);
+    assert.match(renderFacilityPage({...row,env:{}}), date === recent ? /Provisional grade/ : /No score/);
     assert.doesNotMatch(renderHome({q:"",rows:[row]}),/g-A"/);
   }
 });
@@ -276,7 +276,8 @@ test("unscored daycares show no score in search and explain unavailable sources"
   assert.match(search, /Limited data/);
   assert.doesNotMatch(search, />C<\/text>|0 out of 100/);
   const detail = renderFacilityPage({ ...row, env: {} });
-  assert.match(detail, /C is a placeholder/);
+  assert.match(detail, /enough evidence to calculate a grade/);
+  assert.doesNotMatch(detail, /C is a placeholder|>C<\/text>|g-C\b/);
   assert.match(detail, /No score/);
   assert.equal(detail.match(/>Unavailable</g)?.length, 5);
   assert.doesNotMatch(detail, /NaN|Infinity|0 out of 100/);

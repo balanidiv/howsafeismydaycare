@@ -76,11 +76,9 @@ function operationAlias(input: string, params: unknown[]): string | null {
   return `replace(operation_number, ' ', '') = $${params.length}`;
 }
 
-export async function searchFacilities(
-  db: pg.Pool | pg.PoolClient,
-  opts: { query?: string; city?: string; zip?: string; limit?: number; offset?: number }
-): Promise<FacilityRow[]> {
-  const limit = Math.max(1, Math.min(Number(opts.limit) || 25, 100));
+type FacilitySearch = { query?: string; city?: string; zip?: string };
+
+function facilitySearch(opts: FacilitySearch, statewide = false) {
   const clauses = [`state='TX'`, `removed_from_source = false`, `operation_type IN (${DAYCARE_SQL})`];
   const params: unknown[] = [...DAYCARE_TYPES];
   const q = (opts.query || "").trim();
@@ -114,16 +112,52 @@ export async function searchFacilities(
       choices.push(`upper(operation_name) LIKE $${params.length}`, `upper(city) LIKE $${params.length}`);
     }
     clauses.push(`(${choices.join(" OR ")})`);
-  } else if (!city && !zip) {
+  } else if (!city && !zip && !statewide) {
     params.push("AUSTIN");
     clauses.push(`upper(city) = $${params.length}`);
   }
+  return {
+    from: `FROM facilities WHERE ${clauses.join(" AND ")}
+    ORDER BY ${priority}operation_name ASC, operation_id ASC`,
+    params,
+  };
+}
+
+export async function searchFacilities(
+  db: pg.Pool | pg.PoolClient,
+  opts: FacilitySearch & { limit?: number; offset?: number }
+): Promise<FacilityRow[]> {
+  const limit = Math.max(1, Math.min(Number(opts.limit) || 25, 100));
+  const { from, params } = facilitySearch(opts);
   params.push(limit, opts.offset ?? 0);
-  const sql = `SELECT * FROM facilities WHERE ${clauses.join(" AND ")}
-    ORDER BY ${priority}operation_name ASC, operation_id ASC
+  const sql = `SELECT * ${from}
     LIMIT $${params.length - 1} OFFSET $${params.length}`;
   const res = await db.query(sql, params);
   return res.rows as FacilityRow[];
+}
+
+// Filter against only the profile fields we need. Leave the full records and
+// narratives in Postgres until the final page of results has been chosen.
+export type SearchProfile = Pick<FacilityRow,
+  "operation_id" | "operation_type" | "operation_name" | "operation_number" | "city" | "zipcode"
+  | "address_line" | "licensed_to_serve_ages" | "hours_of_operation" | "days_of_operation" | "community"
+> & {
+  geo?: { longitude?: string; latitude?: string } | null;
+  revision?: string;
+};
+
+export async function searchProfiles(
+  db: pg.Pool,
+  opts: FacilitySearch & { near?: string; grade?: string },
+): Promise<SearchProfile[]> {
+  const { from, params } = facilitySearch(opts, true);
+  const fields = [
+    "operation_id, operation_type, licensed_to_serve_ages, hours_of_operation, days_of_operation",
+    ...(opts.near ? ["operation_name, operation_number, city, zipcode, address_line, raw->'location_address_geo' AS geo"] : []),
+    ...(opts.grade ? ["last_seen::text AS revision, community"] : []),
+  ];
+  const result = await db.query<SearchProfile>(`SELECT ${fields.join(", ")} ${from}`, params);
+  return result.rows;
 }
 
 export async function getFacilityByNumber(

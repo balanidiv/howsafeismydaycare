@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alertsConfigured, assertAlertSecrets } from "../src/config.js";
+import { alertsConfigured, assertAlertSecrets, emailDailyCap } from "../src/config.js";
 import { tokenSecret } from "../src/hash.js";
 import { digestEventLabel, sendAlertDigest } from "../src/alerts.js";
 
@@ -60,6 +60,15 @@ test("sendAlertDigest does not send when env is unset", async () => {
   assert.equal(called, 0);
 });
 
+test("the daily email quota defaults to 100, allows a pause and rejects unsafe values", () => {
+  assert.equal(emailDailyCap({}), 100);
+  assert.equal(emailDailyCap({ EMAIL_DAILY_CAP: "0" }), 0);
+  assert.equal(emailDailyCap({ EMAIL_DAILY_CAP: "125" }), 125);
+  for (const value of ["-1", "4.5", "none", "1e9", "100000000000000000"]) {
+    assert.throws(() => emailDailyCap({ EMAIL_DAILY_CAP: value }), /EMAIL_DAILY_CAP/);
+  }
+});
+
 test("Resend receives an idempotency header outside the message body", async () => {
   const { defaultSendEmail } = await import("../src/alerts.js");
   const original = globalThis.fetch;
@@ -72,9 +81,10 @@ test("Resend receives an idempotency header outside the message body", async () 
       assert.ok(!String(init?.body).includes("tx-violations/example"));
       assert.equal(JSON.parse(String(init?.body)).reply_to, "support@safedaycares.com");
       assert.equal(JSON.parse(String(init?.body)).text, "Example in plain text");
+      assert.deepEqual(JSON.parse(String(init?.body)).tags, [{ name: "application", value: "safe-daycares" }]);
       return Response.json({ id: "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794" });
     };
-    await defaultSendEmail({ RESEND_API_KEY: "test" })({
+    const receipt = await defaultSendEmail({ RESEND_API_KEY: "test" })({
       idempotencyKey: "tx-violations/example",
       from: "alerts@example.org",
       to: "parent@example.org",
@@ -82,6 +92,7 @@ test("Resend receives an idempotency header outside the message body", async () 
       html: "Example",
       text: "Example in plain text",
     });
+    assert.equal(receipt, "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794");
     assert.equal(requests, 1);
   } finally {
     globalThis.fetch = original;

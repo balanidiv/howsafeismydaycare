@@ -19,6 +19,7 @@ export const HHSC_RECORD = "https://childcare.hhs.texas.gov/Public/InspectionAnd
 
 export const SITEMAP_CHUNK = 45_000;
 export const EMAIL_DAILY_CAP = 100;
+export const ALERT_TAG = { name: "application", value: "safe-daycares" };
 export const SUPPORT_EMAIL = "support@safedaycares.com";
 export const MCP_RATE_MAX = 60;
 export const MCP_RATE_WINDOW_MS = 5 * 60 * 1000;
@@ -32,6 +33,15 @@ export const LAST_SEEN_CHUNK = 500;
 export const CRON_SCHEDULE = "*/15 * * * *";
 export const MARK_REMOVED_MIN_RATIO = 0.8;
 export const REFRESH_LOCK = 592817404;
+
+export function emailDailyCap(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.EMAIL_DAILY_CAP?.trim();
+  if (!raw) return EMAIL_DAILY_CAP;
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    throw new Error("EMAIL_DAILY_CAP must be a nonnegative integer");
+  }
+  return Number(raw);
+}
 
 export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/$/, "");

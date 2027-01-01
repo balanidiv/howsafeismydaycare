@@ -6,6 +6,7 @@ import {
   stableHash,
   violationBusinessFields,
 } from "./hash.js";
+import { newStatusChanges } from "./licensing.js";
 
 export type EventType =
   | "new_violation"
@@ -61,17 +62,21 @@ export function planFacilities(
     const isNew = !prev;
     const hashChanged = Boolean(prev && prev.content_hash !== content_hash);
     writes.push({ kind: "facility", key, row, content_hash, isNew, hashChanged });
-    if (prev && hashChanged && licenseStatusKey(prev.raw) !== licenseStatusKey(row)) {
-      const statusHash = stableHash(licenseStatusKey(row));
+    if (prev && hashChanged) {
+      const changes = newStatusChanges(prev.raw, row);
+      const from = licenseStatusKey(prev.raw);
+      const to = licenseStatusKey(row);
+      if (!changes.length && from === to) continue;
       events.push({
         event_type: "license_status_changed",
         operation_id: key,
         operation_number: String(row.operation_number || prev.operation_number || numberByOpId?.get(key) || "") || null,
         source_key: key,
-        content_hash: statusHash,
+        content_hash: stableHash({ from, to, changes }),
         payload: {
-          from: licenseStatusKey(prev.raw),
-          to: licenseStatusKey(row),
+          from,
+          to,
+          ...(changes.length ? { changes } : {}),
           operation_name: row.operation_name,
         },
       });

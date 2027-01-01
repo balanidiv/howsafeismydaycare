@@ -11,7 +11,7 @@ import {
   smsConfigured,
 } from "./config.js";
 import { asyncHandler } from "./http.js";
-import { digestEventLabel } from "./alerts.js";
+import { digestEventLabel, statusEvent } from "./alerts.js";
 import { billingLink, reconcile, stripeBilling, type Billing } from "./billing.js";
 import {
   beginVerification,
@@ -22,7 +22,7 @@ import {
   validSmsHook,
   type Sms,
 } from "./sms.js";
-import { follow, transaction } from "./follows.js";
+import { follow, removeFollow, setStatusAlerts, transaction } from "./follows.js";
 import { accountFor, clerkProvider, type AuthProvider } from "./clerk.js";
 import { getFacilityByNumber, searchFacilities } from "./queries.js";
 import { signInPage, dashboard, signingOutPage } from "./alertPages.js";
@@ -130,7 +130,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
   app.use(["/alerts", "/unsubscribe"], (req, res, next) => {
     res
       .set("Cache-Control", "private, no-store")
-      .set("Referrer-Policy", "same-origin")
+      .set("Referrer-Policy", req.baseUrl === "/unsubscribe" ? "no-referrer" : "same-origin")
       .set("X-Frame-Options", "DENY")
       .set("X-Robots-Tag", "noindex");
     if (hosted) {
@@ -213,9 +213,11 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       const recent = await db().query(
         `SELECT e.operation_number,e.event_type,e.payload,e.created_at,f.operation_name
       FROM (SELECT * FROM subscriptions WHERE subscriber_id=$1 ORDER BY id LIMIT $2) s
+      JOIN subscribers owner ON owner.id=s.subscriber_id
       JOIN diff_events e ON e.operation_number=s.operation_number AND e.created_at>=s.created_at
       LEFT JOIN facilities f ON f.operation_number=e.operation_number
-      WHERE e.alertable AND e.event_type='new_violation' ORDER BY e.id DESC LIMIT 80`,
+      WHERE e.alertable AND (e.event_type='new_violation' OR (e.id>owner.status_alerts_since AND ${statusEvent}))
+      ORDER BY e.id DESC LIMIT 80`,
         [account.id, FOLLOW_LIMIT],
       );
       const updates = recent.rows.map((r) => ({
@@ -258,7 +260,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         return;
       }
       if (
-        !["add", "remove", "phone", "verify", "email", "both", "texts", "billing"].includes(
+        !["add", "remove", "status", "phone", "verify", "email", "both", "texts", "billing"].includes(
           action,
         )
       ) {
@@ -290,14 +292,20 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         const number = String(req.body.number || "");
         const outcome = await transaction(db(), async (c) => {
           if (action === "add") return follow(c, id, number);
-          await c.query("SELECT id FROM subscribers WHERE id=$1 FOR UPDATE", [id]);
-          await c.query("DELETE FROM subscriptions WHERE subscriber_id=$1 AND operation_number=$2", [
-            id,
-            number,
-          ]);
+          await removeFollow(c, id, number);
           return "removed";
         });
         back(outcome, true);
+        return;
+      }
+      if (action === "status") {
+        if (req.body?.enabled !== "1" && req.body?.enabled !== "0") {
+          res.sendStatus(400);
+          return;
+        }
+        const enabled = req.body.enabled === "1";
+        const saved = await transaction(db(), (c) => setStatusAlerts(c, id, enabled));
+        back(saved ? (enabled ? "statusOn" : "statusOff") : "failed", true);
         return;
       }
       if ((action === "both" || action === "texts") && sms) {

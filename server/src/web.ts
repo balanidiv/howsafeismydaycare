@@ -1,4 +1,5 @@
 import { alertHealth } from "./alertHealth.js";
+import { registerResend } from "./resendEvents.js";
 import { policyPaths, renderPolicy } from "./policies.js";
 import { directoryPins } from "./mapData.js";
 import { fileURLToPath } from "node:url";
@@ -28,18 +29,22 @@ import {
   renderSimple,
 } from "./pages.js";
 import { registerDaycareAssets } from "./daycareAssets.js";
+import { registerNearby } from "./nearby.js";
+import { registerReports } from "./recordReports.js";
+import { comparisonIds, renderCompare } from "./parentTools.js";
 import { googleRatings } from "./googleRatings.js";
 import { directoryQuery, directorySuffix } from "./directoryQuery.js";
+import { directorySearch } from "./directorySearch.js";
 import { applicationStyles } from "./paths.js";
 import {
   getFacilityById,
+  getFacilityByNumber,
   resolveFacilityNumber,
   listFacilityNumbers,
   listInspections,
   listInspectionsForOps,
   listViolations,
   listViolationsForOps,
-  searchFacilities,
 } from "./queries.js";
 import { clientIp, createRateLimiter } from "./rateLimit.js";
 import { buildSitemapIndex } from "./sitemap.js";
@@ -49,7 +54,7 @@ import {
 
 export function createApp(
   env: NodeJS.ProcessEnv = process.env,
-  deps: AlertDeps & { db?: pg.Pool; placesFetch?: typeof fetch } = {}
+  deps: AlertDeps & { db?: pg.Pool; placesFetch?: typeof fetch; addressFetch?: typeof fetch } = {}
 ) {
   assertAlertSecrets(env);
   const app = express();
@@ -59,6 +64,9 @@ export function createApp(
   const ratingFor = googleRatings(env, deps.placesFetch);
   app.use(canonicalRedirect(env));
   registerHooks(app, { env, db, deps });
+  registerResend(app, env, db);
+  app.use(["/nearby/address", "/report"], express.json({ limit: "2kb" }));
+  app.use("/report", express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 4 }));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false }));
 
@@ -92,6 +100,27 @@ export function createApp(
   }));
 
   registerDaycareAssets(app);
+  registerNearby(app, env, deps.addressFetch);
+  registerReports(app, env, db);
+  app.get("/demo", (_req, res) => {
+    res.set("X-Robots-Tag", "noindex, nofollow").sendFile(fileURLToPath(new URL("../demo/index.html", import.meta.url)));
+  });
+  app.get("/compare", asyncHandler(async (req, res) => {
+    const ids = comparisonIds(req.query.ids);
+    const records = await Promise.all(ids.map(async id => {
+      const facility = await getFacilityByNumber(db(), id);
+      if (!facility || facility.removed_from_source) return null;
+      const [inspections, violations] = await Promise.all([
+        listInspections(db(), facility.operation_id),
+        listViolations(db(), facility.operation_id),
+      ]);
+      return { facility, inspections, violations };
+    }));
+    const rows = records.filter((r): r is NonNullable<typeof r> => r !== null);
+    const missing = rows.length !== ids.length || (req.query.ids !== undefined && !ids.length);
+    res.set("Cache-Control", "private, no-store")
+      .status(missing && !rows.length ? 404 : 200).type("html").send(renderCompare(rows, env, missing));
+  }));
   const stylesheet = applicationStyles();
   app.get("/styles.css", (_req, res) => {
     res.type("text/css");
@@ -152,16 +181,18 @@ export function createApp(
     res.type("html").send(renderAbout(env));
   });
 
+  const searchDirectory = directorySearch();
   app.get(
     "/",
     asyncHandler(async (req, res) => {
-      const { q, city, page } = directoryQuery(req.query);
+      const query = directoryQuery(req.query);
+      if (query.near || query.q) res.set("Cache-Control", "private, no-store");
       const pageSize = 40;
-      const offset = (page - 1) * pageSize;
+      const offset = (query.page - 1) * pageSize;
       // Fetch one extra result without loading its inspection history.
-      const matches = await searchFacilities(db(), { query: q, city, limit: pageSize + 1, offset });
+      const { matches, error } = await searchDirectory(db(), query, offset, pageSize + 1);
       const rows = matches.slice(0, pageSize);
-      const ids = rows.map((r) => r.operation_id);
+      const ids = rows.map((r) => r.facility.operation_id);
       const [inspections, violations] = await Promise.all([
         listInspectionsForOps(db(), ids),
         listViolationsForOps(db(), ids),
@@ -170,14 +201,16 @@ export function createApp(
       const violBy = groupByOp(violations);
       res.type("html").send(
         renderHome({
-          q,
-          city,
-          page,
+          ...query,
+          nearbyLookup: true,
+          error,
           offset,
           hasNext: matches.length > pageSize,
           env,
-          rows: rows.map((facility) => ({
+          rows: rows.map(({ facility, miles, precision }) => ({
             facility,
+            miles,
+            precision,
             gradeOnOpen: ratingFor.canScore(facility),
             inspections: inspBy.get(facility.operation_id) || [],
             violations: violBy.get(facility.operation_id) || [],
@@ -266,7 +299,7 @@ export function createApp(
         env,
         body: `<main class="wrap alert-hub">
       <h1>Stop all daycare alerts?</h1><p>This removes every daycare you follow. You can follow a daycare again at any time.</p>
-      <form method="post"><input type="hidden" name="token" value="${escapeHtml(req.query.token)}"><button>Unsubscribe</button></form></main>`,
+      <form method="post" action="/unsubscribe"><input type="hidden" name="token" value="${escapeHtml(req.query.token)}"><button>Unsubscribe</button></form></main>`,
       })
     );
   });

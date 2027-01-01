@@ -2,6 +2,7 @@ import { mountMap } from "../map/client.js";
 import { previewPins } from "./mapFixtures.js";
 import { fresh, previewRouter } from "./previewRouter.js";
 import { mountDaycare } from "../src/daycare-client.js";
+import { mountParentTools } from "../src/parent-client.js";
 
 // File URLs cannot host Express. Reuse the same routes and fixture state in this tab.
 const state = fresh();
@@ -16,6 +17,7 @@ function navigate(next: string) {
 
 let unmountMap: (() => void) | undefined;
 let unmountDaycare: (() => void) | undefined;
+let unmountParentTools: (() => void) | undefined;
 function render(form?: HTMLFormElement) {
   const url = new URL(form?.getAttribute("action") || path(), base);
   const values = url.searchParams;
@@ -43,12 +45,14 @@ function render(form?: HTMLFormElement) {
   }
   unmountMap?.();
   unmountDaycare?.();
+  unmountParentTools?.();
   const record = Boolean(page.querySelector(".provider-record"));
   document.querySelector<HTMLStyleElement>("#site-styles")!.media = record ? "not all" : "all";
   document.querySelector<HTMLStyleElement>("#daycare-styles")!.media = record ? "all" : "not all";
   document.body.replaceChildren(...page.body.childNodes);
   if (document.querySelector(".coverage")) unmountMap = mountMap(previewPins(state.rows), "#");
   if (record) unmountDaycare = mountDaycare();
+  unmountParentTools = mountParentTools("#");
   document.querySelector<HTMLElement>("#content")?.focus({ preventScroll: true });
   const target = url.hash ? document.getElementById(url.hash.slice(1)) : null;
   if (target) target.scrollIntoView();

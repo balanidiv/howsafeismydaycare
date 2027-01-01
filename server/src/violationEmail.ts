@@ -1,6 +1,7 @@
 import { hhscRecordUrl, SITE_NAME, SUPPORT_EMAIL } from "./config.js";
 import { parentRiskWord } from "./grade.js";
 import { escapeHtml as esc } from "./html.js";
+import { statusLabel } from "./licensing.js";
 
 export function digestEventLabel(eventType: string, payload: Record<string, unknown> = {}): string {
   switch (eventType) {
@@ -14,7 +15,7 @@ export function digestEventLabel(eventType: string, payload: Record<string, unkn
     case "violation_corrected":
       return "Finding corrected";
     case "license_status_changed":
-      return "License status changed";
+      return statusLabel(payload.changes);
     case "new_inspection":
       return "New inspection";
     case "facility_removed":
@@ -24,7 +25,8 @@ export function digestEventLabel(eventType: string, payload: Record<string, unkn
   }
 }
 
-type Violation = {
+type AlertItem = {
+  event_type?: string;
   operation_number: string;
   operation_name?: string | null;
   operation_id?: string | null;
@@ -42,20 +44,29 @@ const button =
   "display:inline-block;padding:12px 18px;background:#1c2329;color:#fff;border-radius:8px;font-weight:600;text-decoration:none";
 
 // Include the published standard. Inspection narratives can contain sensitive details.
-export function renderViolationEmail(events: Violation[], links: EmailLinks) {
+export function renderViolationEmail(events: AlertItem[], links: EmailLinks) {
   const single = events.length === 1;
-  const subject = single ? "New Texas daycare violation" : `${events.length} new Texas daycare violations`;
-  const intro = single
-    ? "We found a new violation at a daycare you follow."
-    : `We found ${events.length} new violations in the Texas records you follow.`;
-  const note = "Texas may publish findings after an inspection. Check the state record for dates and corrections.";
+  const hasStatus = events.some((event) => event.event_type === "license_status_changed");
+  const subject = hasStatus
+    ? (single ? "Texas daycare status update" : `${events.length} Texas daycare updates`)
+    : (single ? "New Texas daycare violation" : `${events.length} new Texas daycare violations`);
+  const intro = hasStatus
+    ? (single ? "Texas updated the status of a daycare you follow."
+      : `We found ${events.length} updates in the Texas records you follow.`)
+    : (single ? "We found a new violation at a daycare you follow."
+      : `We found ${events.length} new violations in the Texas records you follow.`);
+  const note = hasStatus
+    ? "Texas records can change. Check the official record for the current status, dates and details."
+    : "Texas may publish findings after an inspection. Check the state record for dates and corrections.";
   const findings = events.map((event) => {
     const payload = event.payload ?? {};
     const number = String(event.operation_number);
     return {
       name: (event.operation_name || `Daycare #${number}`).replace(/\s+/g, " ").trim(),
-      label: digestEventLabel("new_violation", payload),
-      standard: String(payload.standard_number_description || "").replace(/\s+/g, " ").trim(),
+      label: digestEventLabel(event.event_type ?? "new_violation", payload),
+      standard: event.event_type === "license_status_changed"
+        ? ""
+        : String(payload.standard_number_description || "").replace(/\s+/g, " ").trim(),
       record: links.recordHref(number),
       official: event.operation_id ? hhscRecordUrl(String(event.operation_id)) : "",
     };

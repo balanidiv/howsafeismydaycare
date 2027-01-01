@@ -53,6 +53,8 @@ export function layout(opts: {
   env?: NodeJS.ProcessEnv;
   alertsPage?: boolean;
   daycarePage?: boolean;
+  parentTools?: boolean;
+  noIndex?: boolean;
   canonicalPath?: string;
   googleSiteVerification?: string;
 }): string {
@@ -81,7 +83,8 @@ export function layout(opts: {
   <meta name="application-name" content="${SITE_NAME}" />${verification}
   <meta property="og:site_name" content="${SITE_NAME}" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <meta name="description" content="${escapeHtml(desc)}" />
+  <meta name="description" content="${escapeHtml(desc)}" />${opts.noIndex ? '\n  <meta name="robots" content="noindex,follow" />' : ""}
+  ${opts.parentTools ? '<script type="module" src="/parent-client.js"></script>' : ""}
   <link rel="preload" href="/fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin />
   ${opts.daycarePage
     ? `<link rel="stylesheet" href="/daycare.css" />

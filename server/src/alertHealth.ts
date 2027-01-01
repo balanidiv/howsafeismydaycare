@@ -35,5 +35,23 @@ export async function alertHealth(db: pg.Pool, env: NodeJS.ProcessEnv) {
     imports: Boolean(last?.import_ok && last.fresh),
     delivery: Boolean(last?.delivery_ok && last.recent),
   };
-  return { ready: Object.values(checks).every(Boolean), checks };
+  // Count only receipts from this deployment. Report booleans, never addresses,
+  // subscriber counts or provider identifiers, on the public readiness endpoint.
+  const configured = Boolean(env.RESEND_WEBHOOK_SECRET && env.ALERTS_FROM);
+  const provider = { configured, failed: false, suppressed: false, unconfirmed: false };
+  if (configured) {
+    const outcomes = await db.query(`
+      SELECT
+        EXISTS (SELECT 1 FROM resend_events e JOIN email_log l USING (resend_id)
+          WHERE l.kind='digest' AND e.kind='failed' AND e.received_at > now()-interval '24 hours') AS failed,
+        EXISTS (SELECT 1 FROM resend_events e JOIN email_log l USING (resend_id)
+          WHERE l.kind='digest' AND e.kind IN ('bounced','complained','suppressed')
+            AND e.received_at > now()-interval '24 hours') AS suppressed,
+        EXISTS (SELECT 1 FROM email_log l WHERE l.kind='digest' AND l.resend_id IS NOT NULL
+          AND l.sent_at BETWEEN now()-interval '24 hours' AND now()-interval '45 minutes'
+          AND NOT EXISTS (SELECT 1 FROM resend_events e WHERE e.resend_id=l.resend_id)) AS unconfirmed`);
+    Object.assign(provider, outcomes.rows[0]);
+  }
+  const ready = Object.values(checks).every(Boolean) && !provider.failed && !provider.unconfirmed;
+  return { ready, checks, provider };
 }

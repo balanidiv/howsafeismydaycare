@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Texas HHSC snapshot, facility pages, MCP, and optional email alerts.",
   "scripts": {
-    "build": "tsc && cp src/*.css src/map-index.json src/alerts-client.js src/daycare-client.js dist/ && mkdir -p dist/fonts && cp src/fonts/* dist/fonts/ && npm run build:map",
+    "build": "tsc && cp src/*.css src/map-index.json src/*-client.js dist/ && mkdir -p dist/fonts && cp src/fonts/* dist/fonts/ && npm run build:map",
     "preview": "tsx scripts/preview.ts",
     "preview:export": "tsx scripts/exportPreview.ts",
     "start": "node dist/web.js",
@@ -30,6 +30,7 @@
     "express": "^4.21.2",
     "jose": "^6.3.1",
     "pg": "^8.13.1",
+    "standardwebhooks": "^1.4.2",
     "stripe": "^23.4.0",
     "twilio": "^6.4.1",
     "zod": "^4.6.7"

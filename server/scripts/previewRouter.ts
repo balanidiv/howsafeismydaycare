@@ -3,10 +3,14 @@ import { dashboard, signInPage, type Update } from "../src/alertPages.js";
 import { FOLLOW_LIMIT } from "../src/config.js";
 import { previewReviews } from "./previewReviews.js";
 import { escapeHtml as esc, layout } from "../src/html.js";
-import { directoryQuery } from "../src/directoryQuery.js";
+import { directoryQuery, hasDirectoryFilters } from "../src/directoryQuery.js";
+import { filterDirectory } from "../src/directoryFilters.js";
+import { comparisonIds, renderCompare, topics } from "../src/parentTools.js";
+import { previewPins } from "./mapFixtures.js";
 import { renderAbout, renderFacilityPage, renderHome } from "../src/pages.js";
 import { seed, inspect, sampleRating, type Entry } from "./previewData.js";
 import { previewViolationEmail } from "../demo/previewEmail.js";
+import { newStatusChanges, statusLabel } from "../src/licensing.js";
 
 const email = "parent@example.test";
 // Enable the page renderers' existing conditional UI with noncredential values.
@@ -23,8 +27,9 @@ export function fresh() {
   return {
     rows: seed(),
     signedIn: false,
+    statusAlerts: false,
     saved: [] as string[],
-    updates: [] as Update[],
+    updates: [] as (Update & { changes?: string[] })[],
   };
 }
 function form(action: string, label: string, fields = "") {
@@ -64,7 +69,8 @@ export function previewRouter(
   const q = String(args.q || "")
     .trim()
     .slice(0, 150);
-  const city = req.path === "/" || req.path.startsWith("/tx/") ? directoryQuery(args).city : "";
+  const filters = directoryQuery(args);
+  const city = req.path === "/" || req.path.startsWith("/tx/") ? filters.city : "";
   const page = Math.max(1, Math.min(100, parseInt(args.page, 10) || 1));
   const params = new URLSearchParams();
   if (q) params.set("q", q);
@@ -72,11 +78,11 @@ export function previewRouter(
   const suffix = params.size ? "?" + params : "";
   const hidden = `<input type="hidden" name="q" value="${esc(q)}"><input type="hidden" name="page" value="${page}">`;
   const matches = s.rows.filter(({ facility: r }) =>
-    q
+    city ? r.city?.toUpperCase() === city.toUpperCase() : q
       ? [r.operation_name, r.city, r.zipcode, r.operation_number].some((x) =>
           x?.toLowerCase().includes(q.toLowerCase()),
         )
-      : r.city?.toUpperCase() === (city || "Austin").toUpperCase(),
+      : (req.path === "/" && hasDirectoryFilters(filters)) || r.city?.toUpperCase() === "AUSTIN",
   );
   const find = (n: string) =>
     s.rows.find((r) => r.facility.operation_number === n);
@@ -87,16 +93,24 @@ export function previewRouter(
   const controls = active.length
     ? `<section class="alert-panel">
     <h2>Try an email alert</h2>
-    <p>Add a fictional finding to a daycare you follow, then review the email without sending it.</p>
+    <p>Change a fictional record and preview the email without sending it.</p>
     ${form(
-      "/demo/violation",
-      "Simulate new violation",
+      s.statusAlerts ? "/demo/update" : "/demo/violation",
+      s.statusAlerts ? "Simulate update" : "Simulate new violation",
       `<label>Daycare <select name="number">${active
         .map(
           ({ facility: r }) =>
             `<option value="${r.operation_number}">${esc(r.operation_name)}</option>`,
         )
-        .join("")}</select></label>`,
+        .join("")}</select></label>
+        ${s.statusAlerts ? `<label>Update<select name="change">
+          <option value="violation">New violation</option>
+          <option value="temporarily_closed">Temporary closure</option>
+          <option value="inactive">Inactive status</option>
+          <option value="corrective_action">Corrective action</option>
+          <option value="adverse_action">Adverse action</option>
+          <option value="suspended">Explicit suspension (fictional)</option>
+        </select></label>` : ""}`,
     )}
     ${latest ? '<p><a href="/demo/email">View latest email</a></p>' : ""}</section>`
     : "";
@@ -104,17 +118,25 @@ export function previewRouter(
   if (req.method === "GET") {
     if (req.path === "/") {
       const offset = 6 * (page - 1);
+      const pins = previewPins(s.rows);
+      const selected = filterDirectory(matches, filters,
+        r => pins.find(pin => pin.id === r.facility.operation_number)?.point ?? null,
+        pins.find(pin => pin.zip === filters.near)?.point);
       return send(
         renderHome({
           env,
-          q,
-          city,
+          ...filters,
           page,
           offset,
-          hasNext: matches.length > offset + 6,
-          rows: matches.slice(offset, offset + 6),
+          hasNext: selected.length > offset + 6,
+          rows: selected.slice(offset, offset + 6),
         }),
       );
+    }
+    if (req.path === "/compare") {
+      const ids = comparisonIds(args.ids);
+      const rows = ids.map(find).filter((entry): entry is Entry => !!entry);
+      return send(renderCompare(rows, env, rows.length !== ids.length, true));
     }
     if (policyPaths.includes(req.path)) return send(renderPolicy(req.path, env));
     if (req.path === "/about") return send(renderAbout(env));
@@ -122,7 +144,7 @@ export function previewRouter(
       const entry = find(req.path.slice(4));
       if (entry) {
         // This route carries its own sample marker and link to the demo controls.
-        return { status: 200, html: renderFacilityPage({ env, q, city, page, ...entry, sample: true }) };
+        return { status: 200, html: renderFacilityPage({ env, ...filters, page, ...entry, sample: true }) };
       }
     }
     if (req.path.startsWith("/demo/profile/")) {
@@ -158,6 +180,7 @@ export function previewRouter(
             paid: false,
             customer: false,
             delivery: "email",
+            statusAlerts: s.statusAlerts,
             verifying: false,
             phone: null,
           },
@@ -182,6 +205,7 @@ export function previewRouter(
         number: latest.number,
         risk: "Medium",
         description: latest.label,
+        changes: latest.changes,
         to: email,
         unsubscribeHref: "/unsubscribe",
       });
@@ -201,6 +225,10 @@ export function previewRouter(
   }
 
   if (req.method === "POST") {
+    if (req.path.startsWith("/report/") && Object.hasOwn(topics, args.topic)) {
+      const n = req.path.slice("/report/".length);
+      if (find(n)) return pageView("Sample report", `<p>No report was sent. <a href="/tx/${esc(n)}">Back to the record</a></p>`);
+    }
     // Only the fictional, session-local demo can edit a rating.
     if (req.path === "/demo/rating" || req.path === "/demo/rating/reset") {
       const entry = find(args.number);
@@ -230,11 +258,19 @@ export function previewRouter(
       s.signedIn = false;
       return redirect("/alerts");
     }
+    if (req.path === "/alerts/status") {
+      if (!active.length || !["0", "1"].includes(args.enabled)) return redirect("/alerts");
+      s.statusAlerts = args.enabled === "1";
+      if (!s.statusAlerts) s.updates = s.updates.filter((u) => !u.changes);
+      params.set("notice", s.statusAlerts ? "statusOn" : "statusOff");
+      return redirect("/alerts?" + params);
+    }
     if (req.path === "/alerts/add" || req.path === "/alerts/remove") {
       const entry = find(args.number);
       let code = "unavailable";
       if (entry && req.path.endsWith("/remove")) {
         s.saved = s.saved.filter((n) => n !== args.number);
+        if (!s.saved.length) s.statusAlerts = false;
         s.updates = s.updates.filter((u) => u.number !== args.number);
         code = "removed";
       } else if (entry) {
@@ -248,21 +284,45 @@ export function previewRouter(
       params.set("notice", code);
       return redirect("/alerts?" + params);
     }
-    if (req.path === "/demo/violation") {
+    if (req.path === "/demo/violation" || req.path === "/demo/update") {
       const entry = find(args.number);
       if (!entry || !active.includes(entry)) return redirect("/alerts");
-      inspect(entry, 0, "Medium");
       const r = entry.facility;
+      let changes: string[] | undefined;
+      if (req.path === "/demo/update" && args.change !== "violation") {
+        if (!s.statusAlerts) return redirect("/alerts");
+        const next = { ...r };
+        switch (args.change) {
+          case "temporarily_closed": next.temporarily_closed = "YES"; break;
+          case "inactive": next.operation_status = "N"; next.temporarily_closed = "NO"; break;
+          case "corrective_action": next.corrective_action = "YES"; break;
+          case "adverse_action": next.adverse_action = "YES"; break;
+          case "suspended":
+            next.type_of_issuance = "Emergency suspension";
+            next.operation_status = "N";
+            next.temporarily_closed = "NO";
+            next.adverse_action = "YES";
+            break;
+          default: return redirect("/alerts");
+        }
+        changes = newStatusChanges(r, next);
+        if (!changes.length) return pageView("No new update", `<p>This daycare already has that status.</p>${back}`);
+        entry.facility = next;
+      } else {
+        inspect(entry, 0, "Medium");
+      }
       s.updates.unshift({
         name: r.operation_name!,
         number: r.operation_number,
-        label: entry.violations[0].narrative!,
+        label: changes ? statusLabel(changes) : entry.violations[0].narrative!,
+        changes,
         date: new Date().toLocaleDateString("en-US", { dateStyle: "medium" }),
       });
       return redirect("/demo/email");
     }
     if (req.path === "/unsubscribe") {
       s.saved = [];
+      s.statusAlerts = false;
       s.updates = [];
       return pageView(
         "You’re unsubscribed",

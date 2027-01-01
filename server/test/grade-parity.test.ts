@@ -48,9 +48,10 @@ function viaAdapter(op: unknown, defs: unknown[], acts: unknown[]) {
   );
 }
 
-test("unscored locations get a clearly provisional letter and high findings cannot be washed out", () => {
+test("unscored locations have no letter and high findings cannot be washed out", () => {
   const missing = gradeFacility({}, [], []).grade;
-  assert.equal(missing.letter, "C");
+  assert.equal(missing.letter, null);
+  assert.equal(missing.label, "No score");
   assert.equal(missing.provisional, true);
   assert.equal(missing.score, null);
   const high = def({ id: "1" });

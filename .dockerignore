@@ -4,5 +4,6 @@
 **/.env
 **/.env.local
 HowSafe-local
-server/demo
+server/demo/*
+!server/demo/index.html
 server/scripts

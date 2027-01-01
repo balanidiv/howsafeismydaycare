@@ -91,7 +91,8 @@ export function clerkProvider(env: NodeJS.ProcessEnv): AuthProvider {
 export async function accountFor(db: pg.Pool, identity: Identity): Promise<Account | undefined> {
   const { userId, email } = identity;
   const fields = `id,email,delivery,phone,stripe_customer_id IS NOT NULL AS customer,
-    paid_until>now() AS paid,verify_until>now() AS verifying, paid_until, billing_open, cancelling`;
+    paid_until>now() AS paid,verify_until>now() AS verifying, paid_until, billing_open, cancelling,
+    email_blocked(email) AS "emailBlocked", status_alerts_since IS NOT NULL AS "statusAlerts"`;
   const existing = await db.query<Account>(`SELECT ${fields} FROM subscribers WHERE clerk_user_id=$1`, [
     userId,
   ]);
@@ -104,7 +105,9 @@ export async function accountFor(db: pg.Pool, identity: Identity): Promise<Accou
         email=EXCLUDED.email,
         unsubscribe_version=subscribers.unsubscribe_version + (subscribers.email <> EXCLUDED.email)::int,
         unsubscribe_token_hash=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.unsubscribe_token_hash END,
-        pending_email_ids=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.pending_email_ids END
+        pending_email_ids=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.pending_email_ids END,
+        pending_email_attempts=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.pending_email_attempts ELSE 0 END,
+        pending_email_started_at=CASE WHEN subscribers.email=EXCLUDED.email THEN subscribers.pending_email_started_at END
       RETURNING ${fields}`,
       [userId, email],
     );

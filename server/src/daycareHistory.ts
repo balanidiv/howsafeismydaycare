@@ -99,7 +99,7 @@ function visit(a: InspectionRow, findings: ViolationRow[]) {
     render: (
       open: boolean,
     ) => `<details${open ? " open" : ""} class="visit" data-day="${monthDay.format(time)}" data-year="${new Date(time).getUTCFullYear()}"
-              data-label="${esc(type)} on ${shortDate}, ${status}${high ? ", high risk" : ""}">
+              data-label="${monthDay.format(time)} ${new Date(time).getUTCFullYear()}, ${esc(type)}, ${status}${high ? ", high risk" : ""}">
       <summary>${marker}<time datetime="${esc(date.slice(0, 10))}">${shortDate}</time>
         <span>${kind !== "inspection" ? esc(type) + " · " : ""}${status}${high ? " · High risk" : ""}</span>${icon("down")}</summary>
       <div class="report ${severity}">

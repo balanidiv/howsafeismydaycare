@@ -19,6 +19,33 @@ export async function transaction<T>(pool: pg.Pool, work: (c: pg.PoolClient) => 
 
 export type FollowResult = "added" | "already" | "full" | "unavailable";
 
+export async function removeFollow(c: pg.PoolClient, id: string, number: string) {
+  await c.query("SELECT id FROM subscribers WHERE id=$1 FOR UPDATE", [id]);
+  const removed = await c.query("DELETE FROM subscriptions WHERE subscriber_id=$1 AND operation_number=$2", [id, number]);
+  if (!removed.rowCount) return;
+  // A new list starts with violations only, even after removing the last follow by hand.
+  await c.query(
+    `UPDATE subscribers SET status_alerts_since=NULL, pending_email_ids=NULL,
+       pending_email_started_at=NULL, pending_email_attempts=0,
+       unsubscribe_token_hash=NULL, unsubscribe_version=unsubscribe_version+1
+     WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE subscriber_id=$1)`,
+    [id],
+  );
+}
+
+export async function setStatusAlerts(c: pg.PoolClient, id: string, enabled: boolean) {
+  await c.query("SELECT id FROM subscribers WHERE id=$1 FOR UPDATE", [id]);
+  const result = await c.query(
+    `UPDATE subscribers SET status_alerts_since=CASE WHEN $2::boolean THEN
+       COALESCE(status_alerts_since, (SELECT COALESCE(max(id),0) FROM diff_events)) END
+     WHERE id=$1 AND (NOT $2 OR (unsubscribed_at IS NULL AND delivery IN ('email','both')
+       AND NOT email_blocked(email) AND
+       EXISTS (SELECT 1 FROM subscriptions WHERE subscriber_id=$1)))`,
+    [id, enabled],
+  );
+  return result.rowCount === 1;
+}
+
 // All changes to a watchlist lock its owner first, including simultaneous follow requests.
 export async function follow(c: pg.PoolClient, id: string, number: string): Promise<FollowResult> {
   const owner = await c.query("SELECT id FROM subscribers WHERE id=$1 FOR UPDATE", [

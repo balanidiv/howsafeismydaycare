@@ -1,4 +1,6 @@
+import { setTimeout as waitFor } from "node:timers/promises";
 import { recordCheck } from "./alertHealth.js";
+import { notifyReports } from "./recordReports.js";
 import { reconcileRecords } from "./reconcileRecords.js";
 import { closePool, getPool, withClient } from "./db.js";
 import { migrate } from "./migrate.js";
@@ -23,9 +25,9 @@ import { sendAlertDigest } from "./alerts.js";
 
 // Texas exposes the publisher's revision as epoch seconds. A failed metadata
 // check must never prevent the daily full import or clear pending deliveries.
-async function publicationRevision(): Promise<number | null> {
+async function publicationRevision(dataset: string): Promise<number | null> {
   try {
-    const response = await fetch("https://data.texas.gov/api/views/" + DATASETS.nonCompliance + ".json", {
+    const response = await fetch("https://data.texas.gov/api/views/" + dataset + ".json", {
       signal: AbortSignal.timeout(12000),
     });
     if (response.ok) {
@@ -35,7 +37,7 @@ async function publicationRevision(): Promise<number | null> {
   } catch {
     /* full refresh still runs at the daily boundary */
   }
-  console.warn("Texas violation publication metadata unavailable");
+  console.warn("Texas publication metadata unavailable", dataset);
   return null;
 }
 
@@ -53,7 +55,7 @@ export function dueForImport(
 
 export type RefreshOptions = {
   scheduled?: boolean;
-  readRevision?: () => Promise<number | null>;
+  readRevision?: (dataset: string) => Promise<number | null>;
   city?: string;
   operationLimit?: number;
   maxPages?: number;
@@ -123,12 +125,17 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
     }
     try {
       let revision: number | null = null;
+      let operationRevision: number | null = null;
       if (opts.scheduled) {
         if (opts.city || opts.operationLimit || opts.maxPages !== undefined || opts.markRemoved === false)
           throw Error("Scheduled imports must cover all Texas providers");
-        revision = await (opts.readRevision ?? publicationRevision)();
+        // A closure can be published independently of any new violations.
+        const readRevision = opts.readRevision ?? publicationRevision;
+        revision = await readRevision(DATASETS.nonCompliance);
+        if (delayMs) await (opts.sleep ?? waitFor)(delayMs);
+        operationRevision = await readRevision(DATASETS.operations);
         const prior = (
-          await lockClient.query(`SELECT finished_at, violation_revision
+          await lockClient.query(`SELECT finished_at, violation_revision, operation_revision
           FROM refresh_runs WHERE status='ok' AND full_snapshot ORDER BY finished_at DESC LIMIT 1`)
         ).rows[0];
         if (
@@ -136,7 +143,7 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
             prior?.finished_at,
             prior?.violation_revision ? Number(prior.violation_revision) : null,
             revision,
-          )
+          ) && (operationRevision === null || operationRevision === Number(prior?.operation_revision))
         ) {
           const alerts = opts.sendAlerts === false ? undefined : await sendAlertDigest({});
           const result = {
@@ -150,11 +157,15 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
             alerts,
           };
           await recordCheck(lockClient, result);
+          if (opts.sendAlerts !== false) await notifyReports(pool, process.env)
+            .catch(() => console.error("Record reports pending delivery"));
           return result;
         }
       }
-      const result = await runRefresh(opts, pool, delayMs, appToken, revision);
+      const result = await runRefresh(opts, pool, delayMs, appToken, revision, operationRevision);
       if (opts.scheduled) await recordCheck(lockClient, result);
+      if (opts.scheduled && opts.sendAlerts !== false) await notifyReports(pool, process.env)
+        .catch(() => console.error("Record reports pending delivery"));
       return result;
     } catch (err) {
       if (opts.scheduled) {
@@ -179,6 +190,7 @@ async function runRefresh(
   delayMs: number,
   appToken: string | undefined,
   revision: number | null,
+  operationRevision: number | null,
 ): Promise<RefreshResult> {
   const partial = Boolean(
     opts.city || opts.operationLimit || opts.maxPages != null || opts.markRemoved === false,
@@ -223,7 +235,7 @@ async function runRefresh(
       retries: opts.retries,
       timeoutMs: opts.timeoutMs,
     };
-    const wait = opts.sleep || ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    const wait = opts.sleep ?? waitFor;
     if (delayMs) await wait(delayMs);
     const activitiesRaw =
       opts.city || opts.operationLimit
@@ -314,8 +326,9 @@ async function runRefresh(
         events = fac.events + insp.events + viol.events + removedEvents;
         await client.query(
           `UPDATE refresh_runs SET finished_at=clock_timestamp(), status='ok', full_snapshot=$2,
-            facilities_seen=$3, inspections_seen=$4, violations_seen=$5, events_written=$6, violation_revision=$7 WHERE id=$1`,
-          [runId, !partial, operations.length, activities.length, deficiencies.length, events, revision],
+            facilities_seen=$3, inspections_seen=$4, violations_seen=$5, events_written=$6,
+            violation_revision=$7, operation_revision=$8 WHERE id=$1`,
+          [runId, !partial, operations.length, activities.length, deficiencies.length, events, revision, operationRevision],
         );
         await client.query("COMMIT");
         return {

@@ -42,9 +42,14 @@ export function canonicalRedirect(env: NodeJS.ProcessEnv = process.env) {
     if (https) res.set("Strict-Transport-Security", "max-age=31536000");
     res.set({
       "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Referrer-Policy": "same-origin",
       "X-Frame-Options": "DENY",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "Permissions-Policy": `camera=(), microphone=(), geolocation=${req.path === "/" ? "(self)" : "()"}`,
+      // The self-contained demo has a stricter, inline-only policy in the file.
+      // Sign-in replaces this policy with its Clerk-specific allowlist.
+      "Content-Security-Policy": /^\/demo\/?$/i.test(req.path)
+        ? "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+        : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     });
     if (!canon || isCanonicalExempt(req.path, req.method)) return next();
     const host = req.hostname?.toLowerCase();

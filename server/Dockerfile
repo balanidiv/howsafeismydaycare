@@ -13,6 +13,7 @@ ENV NODE_ENV=production
 COPY server/package.json server/package-lock.json ./server/
 RUN cd server && npm ci --omit=dev
 COPY --from=build /app/server/dist ./server/dist
+COPY --from=build /app/server/demo/index.html ./server/demo/index.html
 COPY --from=build /app/server/migrations ./server/migrations
 COPY grade.js google-profile.js google-profile.d.ts ./
 WORKDIR /app/server

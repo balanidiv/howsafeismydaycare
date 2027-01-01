@@ -31,11 +31,11 @@ function inkStyles(...sheets: string[]): string {
 }
 
 export function applicationStyles(): string {
-  return inkStyles("directory.css", "map.css", "records.css", "alerts-ui.css");
+  return inkStyles("directory.css", "map.css", "records.css", "alerts-ui.css", "parent.css");
 }
 
 export function daycareStyles(): string {
-  return inkStyles("daycare.css");
+  return inkStyles("daycare.css", "parent.css");
 }
 
 export function migrationsDir(): string {

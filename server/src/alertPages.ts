@@ -1,4 +1,4 @@
-import { FOLLOW_LIMIT, SMS_CONSENT, billingConfigured, smsConfigured } from "./config.js";
+import { FOLLOW_LIMIT, SMS_CONSENT, SUPPORT_EMAIL, billingConfigured, smsConfigured } from "./config.js";
 import { escapeHtml as esc, layout } from "./html.js";
 import { recordAddress } from "./daycareProfile.js";
 import type { FacilityRow } from "./queries.js";
@@ -14,6 +14,8 @@ export type Account = {
   delivery: "sms" | "email" | "both" | "paused";
   verifying: boolean;
   phone: string | null;
+  statusAlerts?: boolean;
+  emailBlocked?: boolean;
 };
 export type Saved = Pick<FacilityRow, "operation_number" | "operation_name" | "city">
   & Partial<Pick<FacilityRow, "address_line" | "location_address">>;
@@ -37,11 +39,17 @@ const messages: Record<string, string> = {
   consent: "Enter a valid US mobile number and check the consent box.",
   sms: "Phone verified. Updates will go to your phone.",
   email: "Updates will go to your email.",
+  statusOn: "Closure and licensing emails are on for all daycares you follow.",
+  statusOff: "Closure and licensing emails are off. Your violation alerts are unchanged.",
   both: "You’ll get both email and text alerts.",
   failed: "We couldn’t complete that request. Please try again later.",
 };
-function banner(code: string, env: NodeJS.ProcessEnv) {
+const canEmail = (account: Account) =>
+  !account.emailBlocked && (account.delivery === "email" || account.delivery === "both");
+
+function banner(code: string, env: NodeJS.ProcessEnv, account: Account) {
   if (!smsConfigured(env) && ["code", "invalid", "consent", "sms", "both"].includes(code)) return "";
+  if ((code === "statusOn" && (!account.statusAlerts || !canEmail(account))) || (code === "statusOff" && account.statusAlerts)) return "";
   return Object.hasOwn(messages, code) ? `<p class="alert-banner" role="status">${messages[code]}</p>` : "";
 }
 function form(action: string, label: string, fields = "", quiet = false, daycare = "") {
@@ -79,16 +87,18 @@ export function signInPage(env: NodeJS.ProcessEnv, q: string, daycare?: Saved | 
       <div class="alert-panel signup">
         <a class="clerk-login" href="${esc(portal.toString())}">Continue with Google</a>
       </div>
-      <p class="alert-note">After signing in, choose <strong>Follow</strong> to start alerts.</p>
+      <p class="alert-note">After signing in, choose <strong>Follow</strong> to start alerts. You can also turn on closure and licensing emails.</p>
       <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. <a href="/privacy">Privacy policy</a></p>
     </main>`,
   });
 }
 
 function delivery(account: Account, env: NodeJS.ProcessEnv) {
+  if (account.emailBlocked) {
+    return `<p class="alert-banner" id="delivery" role="alert">Email delivery to ${esc(account.email)} is paused. <a href="mailto:${SUPPORT_EMAIL}">Contact support</a> for help.</p>`;
+  }
   if (!smsConfigured(env)) {
-    const active = account.delivery === "email" || account.delivery === "both";
-    if (active) return `<p class="alert-note" id="delivery">Email to ${esc(account.email)}</p>`;
+    if (canEmail(account)) return `<p class="alert-note" id="delivery">Email to ${esc(account.email)}</p>`;
     return `<section id="delivery" class="alert-panel">
       <h2>Alerts are paused</h2>
       <p>Enable email alerts to send new violations to ${esc(account.email)}.</p>
@@ -213,6 +223,18 @@ export function dashboard(opts: {
     <ul>${saved.map((r, i) => row(r, i)).join("")}</ul>
   </section>`
     : "";
+  const licensing = (saved.length && canEmail(account)) || account.statusAlerts
+    ? `<section class="alert-panel" id="licensing">
+        <div class="alert-title"><h2>Closures and licensing actions</h2><span>${!canEmail(account) ? "Paused" : account.statusAlerts ? "On" : "Off"}</span></div>
+        <p>Get email when Texas marks a daycare you follow as temporarily closed or inactive, or reports a new corrective or adverse action. Adverse actions can include suspensions.</p>
+        ${form(
+          "status",
+          account.statusAlerts ? "Turn off licensing emails" : "Turn on licensing emails",
+          `<input type="hidden" name="enabled" value="${account.statusAlerts ? 0 : 1}"><input type="hidden" name="q" value="${esc(q)}"><input type="hidden" name="page" value="${page}">`,
+          true,
+        )}
+      </section>`
+    : "";
   // Only past customers need this link. No payment state affects the watchlist.
   const legacyBilling = account.customer && billingConfigured(env)
     ? `<section class="alert-panel" id="plan">
@@ -225,7 +247,7 @@ export function dashboard(opts: {
     : "";
   const history = updates.length
     ? `<section class="alert-panel">
-    <h2>Recent violations</h2>
+    <h2>${account.statusAlerts ? "Recent updates" : "Recent violations"}</h2>
     <ul>${updates
       .map(
         (u) => `<li><div><a href="/tx/${encodeURIComponent(u.number)}">${esc(u.name)}</a>
@@ -240,10 +262,11 @@ export function dashboard(opts: {
     alertsPage: true,
     body: `<main class="wrap alert-hub">
       <div class="alert-title"><h1>My daycare alerts</h1>${form("logout", "Sign out", "", true)}</div>
-      ${banner(notice, env)}
+      ${banner(notice, env, account)}
       ${delivery(account, env)}
       ${!saved.length ? `<p class="alert-lead">Follow up to ${max} daycares for free. We’ll email you when Texas publishes a new violation.</p>` : ""}
       ${chosen ? search + following : following + search}
+      ${licensing}
       ${history}
       ${legacyBilling}
     </main>`,

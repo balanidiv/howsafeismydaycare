@@ -60,7 +60,7 @@ export function sampleReviewComparison(
   </div>`;
 }
 
-function hoursOfDay(value: string | null) {
+export function hoursOfDay(value: string | null) {
   return (value || "Not listed")
     .replace(
       /\b0?(\d{1,2}):(\d{2})\s*(am|pm)\b/gi,
@@ -69,7 +69,8 @@ function hoursOfDay(value: string | null) {
     .replace(/\s*(?:-| to )\s*/i, " – ");
 }
 
-export function daycareDetails(f: FacilityRow, officialUrl: string, allAges: string, days: string) {
+export function careAges(raw: string | null) {
+  const allAges = raw?.replace(/,\s*/g, ", ").trim() || "Not listed";
   const ages = new Map([
     ["Infant, Toddler, Pre-Kindergarten, School", "Infants to school age"],
     ["Infant, Toddler, Pre-Kindergarten", "Infants to pre-K"],
@@ -77,13 +78,23 @@ export function daycareDetails(f: FacilityRow, officialUrl: string, allAges: str
     ["Toddler, Pre-Kindergarten, School", "Toddlers to school age"],
     ["Pre-Kindergarten, School", "Pre-K to school age"],
   ]);
-  const visibleAges = ages.get(allAges) || allAges;
-  const shortDays =
+  return ages.get(allAges) || allAges;
+}
+
+export function careDays(raw: string | null) {
+  const days = raw?.replace(/,\s*/g, ", ").trim() || "";
+  return (
     days === "Mon, Tue, Wed, Thu, Fri"
       ? "Weekdays"
       : days === "Mon, Tue, Wed, Thu, Fri, Sat, Sun"
         ? "Every day"
-        : "";
+        : days);
+}
+
+export function daycareDetails(f: FacilityRow, officialUrl: string, allAges: string, days: string) {
+  const visibleAges = careAges(allAges);
+  const schedule = careDays(days);
+  const shortDays = schedule !== days ? schedule : "";
   const cap = f.total_capacity;
   const facts = [
     ["Status", licenseStatus(f)],

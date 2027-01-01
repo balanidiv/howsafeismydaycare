@@ -123,7 +123,7 @@ export function calculate(
   const score = raw === null ? null : Math.min(raw, limit);
   const letter =
     score === null
-      ? "C"
+      ? null
       : score >= 90
         ? "A"
         : score >= 80
@@ -136,7 +136,7 @@ export function calculate(
   const provisional = coverage < 100 || !n || !!incomplete || missingFinding;
   const label =
     score === null
-      ? "Provisional grade · No scorable evidence"
+      ? "No score"
       : provisional
         ? "Provisional grade"
         : `${SITE_NAME} grade`;
@@ -157,7 +157,7 @@ export function calculate(
       limit,
       provisional,
       label,
-      cls: "g-" + letter,
+      cls: letter ? "g-" + letter : "g-unscored",
       uncorrectedHigh,
       missingFinding,
     },

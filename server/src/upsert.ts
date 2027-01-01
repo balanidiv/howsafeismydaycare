@@ -87,7 +87,9 @@ export async function insertEvents(
         ev.event_type,
         ev.operation_id,
         ev.operation_number,
-        ev.source_key,
+        // A daycare can close, reopen and later close again. planFacilities
+        // already checks for a transition against the previous publication.
+        ev.event_type === "license_status_changed" ? `${ev.source_key}:${runId}` : ev.source_key,
         ev.content_hash,
         ev.payload,
         alertable

@@ -1,8 +1,10 @@
 import { once } from "node:events";
 import { hostedFlows, setupHosted } from "./hostedFlows.js";
+import { resendFlows } from "./resendFlows.js";
 import { accountFor } from "../src/clerk.js";
 import type { AddressInfo } from "node:net";
 import { createApp } from "../src/web.js";
+import { notifyReports } from "../src/recordReports.js";
 import { follow, transaction } from "../src/follows.js";
 import { reconcile, type Billing } from "../src/billing.js";
 import twilio from "twilio";
@@ -533,6 +535,141 @@ const event = async (number: string, key: string) =>
   VALUES ('new_violation',$1,$2,'test','{}')`,
     [number, key],
   );
+
+dbTest("operations-only publications detect repeated closures without replaying the same closure", async () => {
+  await resetAlertData();
+  await db().query("DELETE FROM refresh_runs; DELETE FROM violations; DELETE FROM inspections; DELETE FROM facilities");
+  let revision = 100;
+  const operations = fixtures.page1.map((row: object) => ({
+    ...row, operation_type: "Licensed Center", corrective_action: "NO", adverse_action: "NO",
+  }));
+  const tick = () => refreshTexas({
+    scheduled: true, delayMs: 0, retries: 0, sendAlerts: false,
+    readRevision: async (dataset) => dataset === "bc5r-88dy" ? revision : 500,
+    fetchImpl: sodaFetch({ operations }),
+  });
+  await tick();
+  assert.equal((await tick()).reason, "unchanged");
+  for (const closed of ["YES", "YES", "NO", "YES"]) {
+    operations[0].temporarily_closed = closed;
+    revision++;
+    assert.ok((await tick()).runId);
+  }
+  operations[0].adverse_action = "YES";
+  revision++;
+  await tick();
+  const { rows } = await db().query(`SELECT payload FROM diff_events WHERE alertable
+    AND event_type='license_status_changed' AND payload ? 'changes' ORDER BY id`);
+  assert.deepEqual(rows.map((r) => r.payload.changes), [
+    ["temporarily_closed"], ["temporarily_closed"], ["adverse_action"],
+  ]);
+});
+
+dbTest("licensing emails require consent, start with future updates, and stop on opt-out or unsubscribe", async () => {
+  await resetAlertData();
+  const env = { ...alertEnv, ENABLE_SMS: "false" };
+  const parent = { userId: "user_status", email: "status@example.org" };
+  const standard = { userId: "user_standard", email: "standard@example.org" };
+  let signedIn = false;
+  for (const identity of [parent, standard]) {
+    const account = (await accountFor(db(), identity))!;
+    assert.equal(account.statusAlerts, false);
+    await transaction(db(), (c) => follow(c, account.id, "810001"));
+  }
+  const app = createApp(env, {
+    db: db(),
+    auth: {
+      middleware: (_req, _res, next) => next(),
+      identity: async () => signedIn ? parent : null,
+      logout: async () => {},
+    },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+    const post = (enabled: string, origin = env.PUBLIC_BASE_URL) => fetch(base + "/alerts/status", {
+      method: "POST", headers: { origin }, redirect: "manual", body: new URLSearchParams({ enabled }),
+    });
+    const dashboard = async () => (await fetch(base + "/alerts")).text();
+    const status = (key: string, changes: string[] | null) => db().query(
+      `INSERT INTO diff_events (event_type,operation_number,source_key,content_hash,payload)
+       VALUES ('license_status_changed','810001',$1,'test',$2)`,
+      [key, changes ? { changes } : { to: "Y|NO" }],
+    );
+    const messages: Array<{ to: string; text: string; unsubscribe: string }> = [];
+    const send = (verify = async () => true) => sendAlertDigest({
+      env, db: db(), verify,
+      sendEmail: async (msg) => {
+        messages.push({ to: msg.to, text: msg.text, unsubscribe: msg.headers!["List-Unsubscribe"] });
+      },
+    });
+    assert.equal((await post("1")).headers.get("location"), "/alerts");
+    signedIn = true;
+    assert.equal((await post("1", "https://other.example")).status, 403);
+    assert.equal((await post("yes")).status, 400);
+    assert.match(await dashboard(), /Turn on licensing emails/);
+    await db().query("UPDATE subscribers SET delivery='paused' WHERE clerk_user_id=$1", [parent.userId]);
+    assert.match((await post("1")).headers.get("location")!, /failed/);
+    assert.equal((await accountFor(db(), parent))?.statusAlerts, false);
+    await db().query("UPDATE subscribers SET delivery='email' WHERE clerk_user_id=$1", [parent.userId]);
+    await status("before", ["inactive"]);
+    assert.equal((await send()).sent, 0);
+    await event("810001", "pending-violation");
+    assert.match((await post("1")).headers.get("location")!, /statusOn/);
+    assert.equal((await send()).sent, 2);
+    assert.ok(messages.every((m) => !m.text.includes("inactive")), "old licensing events stay silent");
+    await status("closing", ["temporarily_closed", "corrective_action"]);
+    await post("1"); // Double submission must keep the original start point.
+    assert.equal((await send()).sent, 1);
+    assert.equal(messages[2].to, parent.email);
+    assert.match(messages[2].text, /Temporarily closed · New corrective action/);
+    const page = await dashboard();
+    assert.match(page, /Turn off licensing emails/);
+    assert.match(page, /Recent updates/);
+    assert.match(page, /New corrective action/);
+    assert.doesNotMatch(page, /Listed as inactive/);
+    await status("reopen", null);
+    assert.equal((await send()).sent, 0);
+    await status("adverse", ["adverse_action"]);
+    assert.equal((await send(async () => {
+      await post("0");
+      return true;
+    })).sent, 0, "a late opt-out prevents sending");
+    await post("1");
+    assert.equal((await send()).sent, 0, "turning back on never revives an old alert");
+    await status("new", ["inactive"]);
+    await event("810001", "mixed-mail");
+    assert.equal((await send()).sent, 2);
+    const mixed = messages.slice(-2).find((m) => m.to === parent.email)!;
+    assert.match(mixed.text, /Listed as inactive/);
+    assert.match(mixed.text, /New finding/);
+    assert.doesNotMatch(messages.slice(-2).find((m) => m.to === standard.email)!.text, /inactive/);
+    const token = new URL(mixed.unsubscribe.slice(1, -1)).searchParams.get("token")!;
+    const change = (action: string, number: string) => fetch(base + "/alerts/" + action, {
+      method: "POST", headers: { origin: env.PUBLIC_BASE_URL }, redirect: "manual",
+      body: new URLSearchParams({ number }),
+    });
+    await change("add", "810002");
+    await change("remove", "810001");
+    assert.equal((await accountFor(db(), parent))?.statusAlerts, true, "still following another daycare");
+    await change("remove", "810002");
+    await post("1"); // An older tab can still have the opt-in form.
+    await change("add", "810001");
+    assert.equal((await accountFor(db(), parent))?.statusAlerts, false);
+    await post("1");
+    await status("resumed", ["temporarily_closed"]);
+    assert.equal((await send()).sent, 1);
+    assert.equal((await unsubscribeByToken(token, db())).ok, false, "an old link cannot clear a new list");
+    const latestToken = new URL(messages.at(-1)!.unsubscribe.slice(1, -1)).searchParams.get("token")!;
+    assert.ok((await unsubscribeByToken(latestToken, db())).ok);
+    assert.equal((await accountFor(db(), parent))?.statusAlerts, false);
+    await status("after", ["corrective_action"]);
+    assert.equal((await send()).sent, 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 
 dbTest("concurrent free follows serialize at five and never add a sixth daycare", async () => {
   await resetAlertData();
@@ -1314,6 +1451,7 @@ dbTest("email-only Plus follows signed Stripe state, retries verification and un
 
 // These share this suite’s disposable database and run serially.
 hostedFlows(dbTest, db, resetAlertData);
+resendFlows(dbTest, db, resetAlertData);
 
 dbTest("a signed Google follow gets only new Texas violations, including a retry after sign-out", async () => {
   await resetAlertData();
@@ -1407,4 +1545,82 @@ dbTest("a signed Google follow gets only new Texas violations, including a retry
     globalThis.fetch = originalFetch;
     await app.close();
   }
+});
+
+dbTest("comparison links use the public numbers, preserve order and distinguish unavailable records", async () => {
+  await seedFacility("20001");
+  await seedFacility("20002- 17");
+  const app = createApp({}, { db: db() }).listen(0,"127.0.0.1");
+  await once(app, "listening");
+  const base = "http://127.0.0.1:" + (app.address() as AddressInfo).port;
+  try {
+    const response = await fetch(base + "/compare?ids=20002-%2017,20001,20001");
+    const page = await response.text();
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control") || "", /no-store/);
+    assert.match(page, /data-comparing="20002- 17,20001"/);
+    assert.match(page, /noindex/);
+    await db().query("UPDATE facilities SET removed_from_source=true WHERE operation_number='20001'");
+    assert.match(await (await fetch(base + "/compare?ids=20002-%2017,20001")).text(), /couldn’t be found/);
+    assert.equal((await fetch(base + "/compare?ids=20001")).status, 404);
+    assert.equal((await fetch(base + "/compare?ids=1,2,3,4")).status, 404);
+    assert.equal((await fetch(base + "/compare")).status, 200);
+  } finally { app.close(); }
+});
+
+dbTest("private correction requests are deduplicated and batched only after the day closes", async () => {
+  await seedFacility("20003");
+  const pool = db();
+  await pool.query("DELETE FROM email_log");
+  await pool.query("DELETE FROM record_reports");
+  await pool.query("UPDATE alert_health SET resend_retry_at=NULL");
+  const env = {
+    PUBLIC_BASE_URL: "https://example.org", RESEND_API_KEY: "test", ALERTS_FROM: "test@example.org",
+    TOKEN_SECRET: "test", EMAIL_DAILY_CAP: "0",
+  };
+  const app = createApp(env, { db: pool }).listen(0, "127.0.0.1");
+  await once(app, "listening");
+  const base = "http://127.0.0.1:" + (app.address() as AddressInfo).port;
+  const post = (topic: string, number = "20003", origin = env.PUBLIC_BASE_URL) =>
+    fetch(base + "/report/" + number, {
+      method: "POST", headers: { "Content-Type": "application/json", origin },
+      body: JSON.stringify({ topic, email: "private@example.org", name: "Private Name" }),
+    });
+  try {
+    assert.equal((await post("grade","20003","https://elsewhere.test")).status, 403);
+    assert.equal((await post("unknown")).status, 400);
+    assert.equal((await post("toString")).status, 400);
+    assert.equal((await post("grade","5555555556")).status, 404);
+    for (const topic of ["grade", "details", "details"]) {
+      const response = await post(topic);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ok: true });
+    }
+    const data = await pool.query("SELECT * FROM record_reports");
+    assert.equal(data.rowCount, 2);
+    assert.doesNotMatch(JSON.stringify(data.rows), /private/i);
+    let sent = 0;
+    const notify = () => notifyReports(pool, env, async msg => {
+      assert.equal(msg.to, SUPPORT_EMAIL);
+      assert.match(msg.text, /https:\/\/example.org\/tx\/20003/);
+      assert.match(msg.text, /Hours, ages or capacity/);
+      assert.match(msg.text, /Grade calculation/);
+      assert.doesNotMatch(msg.html + msg.text, /private/i);
+      sent++;
+      return "reports-receipt";
+    });
+    await notify();
+    assert.equal(sent,0);
+    await pool.query("UPDATE record_reports SET reported_on = reported_on - 1");
+    await notify();
+    assert.equal(sent,0,"the configured send cap also applies to operator messages");
+    env.EMAIL_DAILY_CAP = "10";
+    await notify();
+    await notify();
+    assert.equal(sent,1);
+    assert.equal((await pool.query("SELECT * FROM record_reports WHERE notified_at IS NULL")).rowCount,0);
+    await pool.query("UPDATE record_reports SET notified_at=now()-interval '31 days'");
+    await notify();
+    assert.equal((await pool.query("SELECT * FROM record_reports")).rowCount,0);
+  } finally { app.close(); }
 });

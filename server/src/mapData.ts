@@ -32,6 +32,10 @@ const index: Record<
   readFileSync(new URL("./map-index.json", import.meta.url), "utf8"),
 );
 
+export function zipCenter(zip: string): XY | null {
+  return Object.hasOwn(index.areas, zip) ? index.areas[zip] : null;
+}
+
 export function mapPin(r: Location): MapPin {
   const id = r.operation_number;
   const city = r.city?.trim().toUpperCase() || "";

@@ -2,7 +2,7 @@ import { accountsConfigured, FOLLOW_LIMIT, SITE_NAME, SUPPORT_EMAIL } from "./co
 import { layout } from "./html.js";
 
 const contact = `<a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>`;
-const freeAlerts = `Follow up to ${FOLLOW_LIMIT} daycares for free. Choose Follow in My alerts to receive email when Texas publishes a new violation.`;
+const freeAlerts = `Follow up to ${FOLLOW_LIMIT} daycares for free. Choose Follow in My alerts to receive email when Texas publishes a new violation. You can also turn on closure and licensing emails for your list.`;
 const stop = "Remove a daycare in My alerts to stop alerts for that location. Use Unsubscribe in an email to remove every daycare from your list.";
 
 const pages = {
@@ -11,8 +11,11 @@ const pages = {
     intro: "You can search Texas daycare records without an account. We use your verified Google email when you choose to follow a daycare.",
     sections: [
       ["Public records and visits", "We keep current and historical Texas licensing records, including published provider details and findings. Our hosting provider, Railway, processes requests to run the site. Request logs may include your IP address, search terms and visited URLs. We use request data for troubleshooting and abuse prevention."],
-      ["Community data", "For approved community submissions we keep the location, source link, date, rating or sentiment and identifiers to prevent double counting. We do not publish contributor identifiers or keep review text. We process Google Maps averages and counts for the current page only."],
-      ["Accounts and email", "Google and Clerk handle sign-in. Clerk uses cookies to manage your session. We store your Clerk ID, email address, followed daycares, alert preferences and delivery history. Before sending alerts through Resend, we check your address against the latest verification information received from Clerk. Messages include daycare names and details of new findings."],
+      ["Nearby search", "If you choose your current location, your browser rounds your coordinates to two decimal places before sending them to us. If you choose Use address, we send the street address to the U.S. Census Bureau to find a match. We don’t save the street address. The ZIP code or rounded location appears in your search URL and may appear in browser history and hosting logs."],
+      ["Comparisons and shared links", "Your browser keeps the selected public operation numbers in this tab until you clear them or close the tab. A shared report or comparison link identifies the daycares. It leaves out your location search and account."],
+      ["Report incorrect information", "We save the public operation number, the type of issue and the date. We combine duplicate reports and delete them 30 days after notifying support. If you choose to email details, we receive your email address and message."],
+      ["Community data", "For approved community submissions we keep the location, source link, date, rating or sentiment and identifiers to prevent double counting. We do not publish contributor identifiers or keep review text."],
+      ["Accounts and email", "Google and Clerk handle sign-in. Clerk uses cookies to manage your session. We store your Clerk ID, email address, followed daycares, alert preferences and delivery history. Before sending an alert through Resend, we check your email against the latest verification information from Clerk. Resend reports delivery failures, bounces and complaints so we can pause mail to affected addresses."],
       ["Free alerts", "We don’t ask for payment information to send alerts. If you previously used our billing service, Stripe processed those transactions. We may keep billing identifiers and payment records to resolve past transactions."],
       ["Contacting support", "Cloudflare forwards messages sent to our support address to the service operator. Include only what we need to help you. Please leave out card numbers, passwords and information about children."],
       ["Your choices", `Removing a daycare stops future alerts for that record. Unsubscribing clears your list. Your account stays open. We retain account and delivery records to operate the service and resolve issues. To request access, a correction or deletion, email ${contact}. We may verify your identity and keep records needed for billing, dispute resolution or legal obligations.`],
@@ -36,7 +39,8 @@ const pages = {
       ["Get free alerts", `${freeAlerts} We check Texas records every 15 minutes.`],
       ["Missing an alert?", "Check your spam folder, the Google email on your account and your list of followed daycares. Alerts cover new findings recorded after you follow. We don’t send a message for a visit with no violations. Texas may publish findings well after an inspection."],
       ["Stop emails", stop],
-      ["Report a record issue", "Include the Texas operation number and describe what looks wrong. For corrections to the official record, contact Texas HHSC. For immediate danger, call 911."],
+      ["Closures and licensing actions", "After following a daycare, turn on licensing emails in My alerts. We’ll email you when Texas newly marks a daycare as temporarily closed or inactive, or reports a new corrective or adverse action. An adverse action may have several causes. We call it a suspension only when Texas explicitly says so."],
+      ["Report a record issue", "Choose Report incorrect information on the daycare page and select the detail to check. You can also email us the operation number and a description. For corrections to the official record, contact Texas HHSC. For immediate danger, call 911."],
     ],
   },
 };

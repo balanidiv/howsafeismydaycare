@@ -55,8 +55,8 @@ test("only the exact Google location can show verified star fractions and review
   const verified = render(googleListing);
   assert.match(verified, /query_place_id=example_123/);
   assert.match(verified, /38 reviews on/);
-  assert.equal(verified.match(/style="width:100%"/g)?.length, 4);
-  assert.equal(verified.match(/style="width:70%"/g)?.length, 1);
+  assert.equal(verified.match(/style="width:100%"><svg/g)?.length, 4);
+  assert.equal(verified.match(/style="width:70%"><svg/g)?.length, 1);
   assert.doesNotMatch(verified, /ratingValue|"@type":"Review"|Sample record/);
   assert.match(render({ ...googleListing, userRatingCount: 1 }), /1 review on/);
   for (const invalid of [
@@ -114,7 +114,7 @@ test("history counts all linked findings, labels reports and retains missing, ol
   const html = renderFacilityPage({ ...row, env: {} });
   const timeline = html.split('id="history-view"')[1].split('class="sources"')[0];
   assert.equal(timeline.match(/class="visit"/g)?.length, 3);
-  assert.match(timeline, /Report on [^"]+, 2 violations, high risk/);
+  assert.match(timeline, /data-label="[A-Z][a-z]{2} \d{1,2} \d{4}, Report, 2 violations, high risk"/);
   assert.equal(timeline.match(/class="finding"/g)?.length, 2);
   assert.match(timeline, /Result pending/);
   assert.match(timeline, /Texas reported a violation\. Details are missing/);

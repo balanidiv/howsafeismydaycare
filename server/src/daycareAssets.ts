@@ -6,6 +6,8 @@ import { daycareStyles } from "./paths.js";
 
 const assets = [
   "daycare-client.js",
+  "directory-client.js",
+  "parent-client.js",
   "fonts/allo-variable.woff2",
   "fonts/OFL.txt",
 ] as const;

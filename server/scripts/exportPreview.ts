@@ -1,4 +1,5 @@
 import { license } from "../map/credits.mjs";
+import { favicon } from "../src/daycareIcons.js";
 import { build } from "esbuild";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -34,7 +35,8 @@ for (const [file, start] of [["HowSafe-Texas-beta", "/"], ["HowSafe-alerts", "/a
   const html = `<!doctype html>
 <html lang="en"><head>
 <meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(favicon)}">
 <title>${SITE_NAME} Texas preview</title><style>${font}</style><style id="site-styles">${withoutFont(applicationStyles())}</style>
 <style id="daycare-styles" media="not all">${ink.replace(font, "")}</style></head>
 <body data-start="${start}"><noscript>Enable JavaScript to explore this local demo.</noscript>

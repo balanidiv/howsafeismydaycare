@@ -29,6 +29,7 @@ function timeline(history) {
     tab.append(entry.querySelector(".spot").cloneNode(true));
     for (const key of ["day", "year"]) {
       const label = document.createElement("span");
+      if (key === "year") tab.append(" ");
       label.className = key;
       label.textContent = entry.dataset[key];
       tab.append(label);

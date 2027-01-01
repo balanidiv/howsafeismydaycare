@@ -1,6 +1,10 @@
 import { SITE_NAME } from "./config.js";
 
 const iconPaths = {
+  share: '<path d="M12 3v12m-5-7 5-5 5 5M5 12H3v9h18v-9h-2"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4V3H3v12h1"/>',
+  printer: '<path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h.1"/>',
+  compare: '<rect x="2.5" y="5" width="7.5" height="14" rx="1.6"/><rect x="14" y="5" width="7.5" height="14" rx="1.6"/>',
   search: '<circle cx="10.3" cy="10.3" r="7.1"/><path d="m15.6 15.6 5.1 5.1"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   minus: '<path d="M5 12h14"/>',
@@ -43,7 +47,7 @@ function rosette() {
 const outline = rosette();
 // One path per results page, shared by up to 40 compact seals.
 export const directorySeal = `<svg width="0" height="0" aria-hidden="true"><defs><path id="directory-seal" d="${outline}"/></defs></svg>`;
-export function stamp(g: { letter: string; score: number | null }, compact = false) {
+export function stamp(g: { letter: string | null; score: number | null }, compact = false) {
   const valid = g.score !== null;
   const spark = "M0-6 Q.5-.8 5 0Q.5.7 0 6Q-.6.6-5 0Q-.6-.6 0-6Z";
   return `<svg class="stamp ${valid ? (g.letter === "F" ? "low" : "") : "empty"}" viewBox="0 0 180 180" aria-hidden="true">
@@ -52,7 +56,7 @@ export function stamp(g: { letter: string; score: number | null }, compact = fal
    <g fill="currentColor" text-anchor="middle">
     ${compact ? "" : `<text class="arc" dy="6"><textPath href="#grade-arc" startOffset="50%">${SITE_NAME.toUpperCase()}</textPath></text>`}
     <path d="${spark}" transform="translate(30 94) scale(1.15)"/><path d="${spark}" transform="translate(150 94) scale(1.15)"/>
-    <text class="grade" x="90" y="${compact ? 110 : 123}">${valid && /^[ABCDF]$/.test(g.letter) ? g.letter : "–"}</text>
+    <text class="grade" x="90" y="${compact ? 110 : 123}">${valid && g.letter && /^[ABCDF]$/.test(g.letter) ? g.letter : "–"}</text>
     <text class="points" x="90" y="${compact ? 143 : 148}">${valid ? g.score + " / 100" : "No score"}</text>
    </g>
  </svg>`;

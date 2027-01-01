@@ -6,6 +6,7 @@ type PreviewOptions = {
   number?: string;
   risk?: string;
   description?: string;
+  changes?: string[];
   to?: string;
   recordHref?: string;
   manageHref?: string;
@@ -25,6 +26,7 @@ export function previewViolationEmail({
   number = "demo-101",
   risk = "Medium",
   description = "Playground equipment must be checked for damage before each use.",
+  changes,
   to = "parent@example.test",
   recordHref = `/tx/${encodeURIComponent(number)}`,
   manageHref = "/alerts",
@@ -33,7 +35,8 @@ export function previewViolationEmail({
   const event = {
     operation_number: number,
     operation_name: name,
-    payload: { standard_risk_level: risk, standard_number_description: description },
+    event_type: changes?.length ? "license_status_changed" : "new_violation",
+    payload: changes?.length ? { changes } : { standard_risk_level: risk, standard_number_description: description },
   };
   return {
     from: `${SITE_NAME} <alerts@example.test>`,
