@@ -17,6 +17,7 @@ export type SendEmail = (msg: {
   to: string;
   subject: string;
   html: string;
+  text: string;
   headers?: Record<string, string>;
 }) => Promise<void>;
 
@@ -38,6 +39,7 @@ export function defaultSendEmail(env: NodeJS.ProcessEnv = process.env): SendEmai
         reply_to: SUPPORT_EMAIL,
         subject: msg.subject,
         html: msg.html,
+        text: msg.text,
         headers: msg.headers,
       }),
     });

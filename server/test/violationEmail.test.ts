@@ -22,7 +22,10 @@ test("preview uses the delivery template with fictional, escaped details and loc
       narrative: "Sensitive narrative",
     },
   };
-  assert.deepEqual({ subject: preview.subject, html: preview.html }, renderViolationEmail([event], links));
+  const { subject, html, text } = preview;
+  assert.deepEqual({ subject, html, text }, renderViolationEmail([event], links));
+  assert.ok(text.includes(name) && text.includes(description));
+  assert.doesNotMatch(text, /Sensitive narrative|<a href|&amp;|&lt;|https?:|token=/);
   assert.equal(preview.subject, "New Texas daycare violation");
   assert.match(preview.html, /New moderate finding/);
   assert.match(preview.html, /&quot;Tiny&quot; &lt;Trees&gt; &amp; Co/);
@@ -59,4 +62,19 @@ test("multiple violations preserve each record, the official HHSC link and a sin
   );
   assert.equal(result.html.match(/Read the official Texas record/g)?.length, 1);
   assert.equal(result.html.match(/https:\/\/example.test\/unsubscribe\?token=sample/g)?.length, 1);
+});
+
+test("plain text retains the same findings, source and opt-out without markup or private narratives", () => {
+  const { text } = renderViolationEmail([
+    { operation_name: "Acorn & Finch", operation_number: "5909- 667", operation_id: "one&two",
+      payload: { standard_risk_level: "High", standard_number_description: "Emergency\n drill records", narrative: "Private details" } },
+    { operation_number: "222" },
+  ], { ...links, unsubscribeHref: "https://example.test/unsubscribe?token=sample" });
+  assert.match(text, /Acorn & Finch\nNew severe finding\nEmergency drill records\nView daycare record\n\/tx\/5909-%20667/);
+  assert.match(text, /Daycare #222\nNew finding\nView daycare record\n\/tx\/222/);
+  assert.equal(text.match(/operationId=one%26two/g)?.length, 1);
+  assert.equal(text.match(/Unsubscribe\nhttps:\/\/example\.test\/unsubscribe\?token=sample/g)?.length, 1);
+  assert.match(text, /Manage alerts\n\/alerts/);
+  assert.match(text, /support@safedaycares\.com/);
+  assert.doesNotMatch(text, /<a |<div|&amp;|Private details|[Pp]lus|[Ss]tripe|[Uu]pgrade/);
 });

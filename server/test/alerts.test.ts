@@ -71,6 +71,7 @@ test("Resend receives an idempotency header outside the message body", async () 
       assert.equal(new Headers(init?.headers).get("Idempotency-Key"), "tx-violations/example");
       assert.ok(!String(init?.body).includes("tx-violations/example"));
       assert.equal(JSON.parse(String(init?.body)).reply_to, "support@safedaycares.com");
+      assert.equal(JSON.parse(String(init?.body)).text, "Example in plain text");
       return new Response("{}", { status: 200 });
     };
     await defaultSendEmail({ RESEND_API_KEY: "test" })({
@@ -79,6 +80,7 @@ test("Resend receives an idempotency header outside the message body", async () 
       to: "parent@example.org",
       subject: "Update",
       html: "Example",
+      text: "Example in plain text",
     });
     assert.equal(requests, 1);
   } finally {
