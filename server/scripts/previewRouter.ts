@@ -3,6 +3,7 @@ import { dashboard, signInPage, type Update } from "../src/alertPages.js";
 import { FOLLOW_LIMIT } from "../src/config.js";
 import { previewReviews } from "./previewReviews.js";
 import { escapeHtml as esc, layout } from "../src/html.js";
+import { directoryQuery } from "../src/directoryQuery.js";
 import { renderAbout, renderFacilityPage, renderHome } from "../src/pages.js";
 import { seed, inspect, sampleRating, type Entry } from "./previewData.js";
 import { previewViolationEmail } from "../demo/previewEmail.js";
@@ -63,6 +64,7 @@ export function previewRouter(
   const q = String(args.q || "")
     .trim()
     .slice(0, 150);
+  const city = req.path === "/" || req.path.startsWith("/tx/") ? directoryQuery(args).city : "";
   const page = Math.max(1, Math.min(100, parseInt(args.page, 10) || 1));
   const params = new URLSearchParams();
   if (q) params.set("q", q);
@@ -74,7 +76,7 @@ export function previewRouter(
       ? [r.operation_name, r.city, r.zipcode, r.operation_number].some((x) =>
           x?.toLowerCase().includes(q.toLowerCase()),
         )
-      : r.city === "Austin",
+      : r.city?.toUpperCase() === (city || "Austin").toUpperCase(),
   );
   const find = (n: string) =>
     s.rows.find((r) => r.facility.operation_number === n);
@@ -106,6 +108,7 @@ export function previewRouter(
         renderHome({
           env,
           q,
+          city,
           page,
           offset,
           hasNext: matches.length > offset + 6,
@@ -119,7 +122,7 @@ export function previewRouter(
       const entry = find(req.path.slice(4));
       if (entry) {
         // This route carries its own sample marker and link to the demo controls.
-        return { status: 200, html: renderFacilityPage({ env, q, page, ...entry, sample: true }) };
+        return { status: 200, html: renderFacilityPage({ env, q, city, page, ...entry, sample: true }) };
       }
     }
     if (req.path.startsWith("/demo/profile/")) {

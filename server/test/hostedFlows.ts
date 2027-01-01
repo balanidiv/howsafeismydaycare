@@ -117,6 +117,26 @@ export function hostedFlows(
     });
   }
 
+  run("directory city shortcuts match the campus city and preserve ordinary name searches", async (a) => {
+    await pool().query(`UPDATE facilities SET city='AUSTIN', operation_name='Pine School' WHERE operation_number='810001'`);
+    await pool().query(`UPDATE facilities SET city='LEANDER', operation_name='Austin Academy' WHERE operation_number='810002'`);
+
+    const city = await (await a.get("/?city=Austin")).text();
+    assert.match(city, /<h2>Austin daycares<\/h2>/);
+    assert.match(city, /Pine School/);
+    assert.doesNotMatch(city, /Austin Academy|directory-map.js/);
+    assert.match(city, /href="\/tx\/810001\?city=Austin"/);
+    const record = await (await a.get("/tx/810001?city=Austin")).text();
+    assert.match(record, /href="\/\?city=Austin">Austin daycares/);
+
+    const typed = await (await a.get("/?q=Austin")).text();
+    assert.match(typed, /Pine School/);
+    assert.match(typed, /Austin Academy/);
+    const changed = await (await a.get("/?city=Austin&q=Leander")).text();
+    assert.match(changed, /Austin Academy/);
+    assert.doesNotMatch(changed, /Pine School/);
+  });
+
   run("HHSC short numbers and compact pairs resolve to the same daycare without changing follow IDs", async (a) => {
     await a.login();
     await pool().query(`UPDATE facilities SET operation_number='76543- 21', operation_name='Pine School'

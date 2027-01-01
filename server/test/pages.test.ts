@@ -165,6 +165,22 @@ test("result navigation and facility breadcrumbs preserve a search safely", () =
   assert.doesNotMatch(initial, /rel="next"|rel="prev"/);
 });
 
+test("city filters survive paging, records, empty pages and HTML escaping", () => {
+  const row = { facility: facility({ city: "SAN ANTONIO" }), inspections: [], violations: [] };
+  const context = { city: "San Antonio", page: 2 };
+  const html = renderHome({ ...context, rows: [row], hasNext: true });
+  assert.ok(html.includes('rel="prev" href="/?city=San+Antonio"'));
+  assert.ok(html.includes('rel="next" href="/?city=San+Antonio&amp;page=3"'));
+  assert.ok(html.includes('href="/tx/112236?city=San+Antonio&amp;page=2"'));
+  const detail = renderFacilityPage({ ...row, ...context });
+  assert.ok(detail.includes('href="/?city=San+Antonio&amp;page=2">San Antonio daycares'));
+  const empty = renderHome({ ...context, rows: [] });
+  assert.ok(empty.includes('href="/?city=San+Antonio">Back to the first page'));
+  const unusual = renderHome({ city: 'A & "<tag>', rows: [row] });
+  assert.match(unusual, /A &amp; &quot;&lt;tag&gt; daycares/);
+  assert.doesNotMatch(unusual, /<tag>/);
+});
+
 test("Ink directory and records share navigation, the Allo font and the same grades", () => {
   const inspectionToday = { ...inspection, activity_date: new Date().toISOString(), violation_found: "N" };
   const row = { facility: facility(), inspections: [inspectionToday], violations: [] };

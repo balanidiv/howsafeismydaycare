@@ -2,6 +2,7 @@ import { dateOrderNote, inspectionHistory, stateDate } from "./daycareHistory.js
 import { directorySeal, icon, stamp } from "./daycareIcons.js";
 import { daycareDetails, displayCity, googleReviews, recordAddress, sampleReviewComparison } from "./daycareProfile.js";
 import { matchedAggregate, type GoogleListing } from "./googleReviewScore.js";
+import { directorySuffix, type DirectoryQuery } from "./directoryQuery.js";
 import { rubric } from "./rubric.js";
 import { HHSC_SEARCH, hhscRecordUrl, publicBaseUrl } from "./config.js";
 import { gradeFacility, isUncorrected, parentRiskWord } from "./grade.js";
@@ -69,16 +70,7 @@ function history(items: string[], label: string) {
   );
 }
 
-function searchSuffix(q: string, page: number): string {
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (page > 1) params.set("page", String(page));
-  return params.size ? "?" + escapeHtml(params.toString()) : "";
-}
-
-export function renderHome(opts: {
-  q: string;
-  page?: number;
+export function renderHome(opts: DirectoryQuery & {
   offset?: number;
   hasNext?: boolean;
   rows: Array<{
@@ -91,8 +83,10 @@ export function renderHome(opts: {
   error?: string;
   env?: NodeJS.ProcessEnv;
 }): string {
-  const { q, page = 1, offset = 0, hasNext = false } = opts;
-  const home = !q && page === 1;
+  const { q, city, page = 1, offset = 0, hasNext = false } = opts;
+  const term = q || city || "";
+  const home = !term && page === 1;
+  const searchSuffix = (page: number) => escapeHtml(directorySuffix({ q, city, page }));
   const count = opts.rows.length;
   const range = count === 1 ? `Result ${offset + 1}` : `Showing ${offset + 1}–${offset + count}`;
   const status = hasNext || page > 1 ? range : `${count} ${count === 1 ? "match" : "matches"}`;
@@ -100,15 +94,15 @@ export function renderHome(opts: {
     hasNext || page > 1
       ? `
     <nav class="search-pages" aria-label="Search results pages">
-      ${page > 1 ? `<a rel="prev" href="/${searchSuffix(q, page - 1)}">${icon("back")} Previous</a>` : ""}
+      ${page > 1 ? `<a rel="prev" href="/${searchSuffix(page - 1)}">${icon("back")} Previous</a>` : ""}
       <span>Page ${page}</span>
-      ${hasNext ? `<a rel="next" href="/${searchSuffix(q, page + 1)}">Next ${icon("forward")}</a>` : ""}
+      ${hasNext ? `<a rel="next" href="/${searchSuffix(page + 1)}">Next ${icon("forward")}</a>` : ""}
     </nav>`
       : "";
   const empty =
     page > 1
-      ? `<h2>No more results</h2><a href="/${searchSuffix(q, 1)}">Back to the first page</a>`
-      : `<h2>${q ? `No Texas matches for “${escapeHtml(q)}”` : "No Austin records to show"}</h2>
+      ? `<h2>No more results</h2><a href="/${searchSuffix(1)}">Back to the first page</a>`
+      : `<h2>${term ? `No Texas matches for “${escapeHtml(term)}”` : "No Austin records to show"}</h2>
        <p>We cover Texas only. Try a daycare name, city, ZIP code or operation number.</p>
        <a href="${HHSC_SEARCH}">Search the official Texas directory ↗</a>`;
   const now = Date.now();
@@ -150,7 +144,7 @@ export function renderHome(opts: {
           ${caption}
         </div>`}
         ${gradeSummary(driver, last)}
-        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(q, page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action} ${icon("forward")}</a>
+        <a class="learn" href="/tx/${encodeURIComponent(facility.operation_number)}${searchSuffix(page)}" aria-label="${action} for ${escapeHtml(name)}, ${escapeHtml(loc)}, number ${escapeHtml(facility.operation_number)}">${action} ${icon("forward")}</a>
       </article>`;
     })
     .join("");
@@ -165,13 +159,13 @@ export function renderHome(opts: {
           <label for="q">Name, city, ZIP or operation number</label>
           <div class="search-field">
             ${icon("search")}
-            <input id="q" name="q" type="search" enterkeyhint="search" value="${escapeHtml(q)}" />
+            <input id="q" name="q" type="search" enterkeyhint="search" value="${escapeHtml(term)}" />
             <button class="action" type="submit">Search</button>
           </div>
         </form>
         ${home ? `<nav class="cities" aria-label="Browse Texas cities">
           ${["Austin", "Dallas", "Houston", "San Antonio"].map(city =>
-            `<a href="/${searchSuffix(city, 1)}">${city}</a>`).join("")}
+            `<a href="/${escapeHtml(directorySuffix({ city }))}">${city}</a>`).join("")}
         </nav>` : ""}
       </div>
       ${home ? `<section class="coverage" aria-label="U.S. daycare map" hidden>
@@ -197,7 +191,7 @@ export function renderHome(opts: {
         (count
           ? `<div class="result-meta">
               <div>
-                <h2>${q ? "Search results" : "Austin daycares"}</h2>
+                <h2>${q ? "Search results" : escapeHtml(displayCity(city || "Austin")) + " daycares"}</h2>
                 <span class="tnum">${escapeHtml(status)}</span>
               </div>
               <a class="link" href="/about">${icon("info")} How we grade</a>
@@ -215,11 +209,9 @@ export function renderHome(opts: {
   });
 }
 
-export function renderFacilityPage(opts: {
+export function renderFacilityPage(opts: DirectoryQuery & {
   sample?: boolean;
   googleListing?: GoogleListing;
-  q?: string;
-  page?: number;
   facility: FacilityRow;
   inspections: InspectionRow[];
   violations: ViolationRow[];
@@ -381,7 +373,7 @@ export function renderFacilityPage(opts: {
   const city = facility.city?.trim();
   const originalAddress = displayAddress(facility.location_address || facility.address_line, zip);
   const address = recordAddress(originalAddress, city);
-  const backLabel = city && opts.q?.trim().toLowerCase() === city.toLowerCase()
+  const backLabel = city && (opts.q || opts.city)?.trim().toLowerCase() === city.toLowerCase()
     ? escapeHtml(displayCity(city)) + " daycares" : "Back to results";
   const status = licenseStatus(facility);
   const risks = [
@@ -400,7 +392,7 @@ export function renderFacilityPage(opts: {
   <main id="content" class="wrap provider-record" tabindex="-1">
     ${removedBanner}
     <header class="intro${name.length > 30 ? " longer" : ""}">
-      <a class="back-link" href="/${searchSuffix(opts.q || "", opts.page || 1)}">${backLabel}</a>
+      <a class="back-link" href="/${escapeHtml(directorySuffix(opts))}">${backLabel}</a>
       <div class="title">
         ${!removed && status !== "Open" ? `<p class="closed critical">${status === "Unknown" ? "Status unknown" : escapeHtml(status)}</p>` : ""}
         <h1>${escapeHtml(name)}</h1>

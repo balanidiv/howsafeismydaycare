@@ -29,6 +29,7 @@ import {
 } from "./pages.js";
 import { registerDaycareAssets } from "./daycareAssets.js";
 import { googleRatings } from "./googleRatings.js";
+import { directoryQuery, directorySuffix } from "./directoryQuery.js";
 import { applicationStyles } from "./paths.js";
 import {
   getFacilityById,
@@ -45,13 +46,6 @@ import { buildSitemapIndex } from "./sitemap.js";
 import {
   unsubscribeByToken,
 } from "./alerts.js";
-
-function searchContext(query: express.Request["query"]) {
-  const q = typeof query.q === "string" ? query.q.trim() : "";
-  const page =
-    typeof query.page === "string" && /^[1-9]\d{0,5}$/.test(query.page) ? Number(query.page) : 1;
-  return { q, page };
-}
 
 export function createApp(
   env: NodeJS.ProcessEnv = process.env,
@@ -161,11 +155,11 @@ export function createApp(
   app.get(
     "/",
     asyncHandler(async (req, res) => {
-      const { q, page } = searchContext(req.query);
+      const { q, city, page } = directoryQuery(req.query);
       const pageSize = 40;
       const offset = (page - 1) * pageSize;
       // Fetch one extra result without loading its inspection history.
-      const matches = await searchFacilities(db(), { query: q, limit: pageSize + 1, offset });
+      const matches = await searchFacilities(db(), { query: q, city, limit: pageSize + 1, offset });
       const rows = matches.slice(0, pageSize);
       const ids = rows.map((r) => r.operation_id);
       const [inspections, violations] = await Promise.all([
@@ -177,6 +171,7 @@ export function createApp(
       res.type("html").send(
         renderHome({
           q,
+          city,
           page,
           offset,
           hasNext: matches.length > pageSize,
@@ -219,11 +214,7 @@ export function createApp(
         return;
       }
       if (facility.operation_number !== req.params.operation_number) {
-        const { q, page } = searchContext(req.query);
-        const params = new URLSearchParams();
-        if (q) params.set("q", q);
-        if (page > 1) params.set("page", String(page));
-        const suffix = params.size ? "?" + params : "";
+        const suffix = directorySuffix(directoryQuery(req.query));
         res.redirect(302, `/tx/${encodeURIComponent(facility.operation_number)}${suffix}`);
         return;
       }
@@ -243,7 +234,7 @@ export function createApp(
         .type("html")
         .send(
           renderFacilityPage({
-            ...searchContext(req.query),
+            ...directoryQuery(req.query),
             googleListing,
             facility,
             inspections,
