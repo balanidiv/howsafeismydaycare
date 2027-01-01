@@ -1,36 +1,21 @@
 import type pg from "pg";
 import { transaction } from "./follows.js";
-import { newToken } from "./hash.js";
 import { payerHash, plusStatus, type PlusEvent } from "./plusEvents.js";
 
 // Serializing only webhook writes and first-time claims also covers out-of-order
 // invoice, payment and refund events which may initially have no shared key.
 const BILLING_LOCK = 592817405;
 
-export async function hostedBillingLink(
-  db: pg.Pool, env: NodeJS.ProcessEnv, owner: string, manage: boolean,
-) {
-  return transaction(db, async (c) => {
-    const { rows: [account] } = await c.query(
-      `SELECT email,checkout_reference,stripe_customer_id,billing_open,paid_until>now() AS paid
-       FROM subscribers WHERE id=$1 AND clerk_user_id IS NOT NULL FOR UPDATE`, [owner],
-    );
-    if (!account) throw new Error("Sign in first");
-    if (manage || account.paid || account.billing_open) {
-      if (!account.stripe_customer_id) throw new Error("No billing account");
-      const portal = new URL(env.STRIPE_PORTAL_URL!);
-      portal.searchParams.set("prefilled_email", account.email);
-      return portal.href;
-    }
-    const reference = account.checkout_reference || newToken();
-    if (!account.checkout_reference) {
-      await c.query("UPDATE subscribers SET checkout_reference=$2 WHERE id=$1", [owner, reference]);
-    }
-    const checkout = new URL(env.STRIPE_PAYMENT_LINK_URL!);
-    checkout.searchParams.set("client_reference_id", reference);
-    checkout.searchParams.set("locked_prefilled_email", account.email);
-    return checkout.href;
-  });
+// Keep access to old receipts without creating a new subscription or checkout reference.
+export async function hostedBillingLink(db: pg.Pool, env: NodeJS.ProcessEnv, owner: string) {
+  const { rows: [account] } = await db.query(
+    `SELECT email FROM subscribers WHERE id=$1 AND clerk_user_id IS NOT NULL
+     AND stripe_customer_id IS NOT NULL`, [owner],
+  );
+  if (!account) throw new Error("No billing account");
+  const portal = new URL(env.STRIPE_PORTAL_URL!);
+  portal.searchParams.set("prefilled_email", account.email);
+  return portal.href;
 }
 
 async function project(

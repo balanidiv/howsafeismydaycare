@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { isPlusPrice, stripeBilling } from "../src/billing.js";
 import { usNumber } from "../src/sms.js";
 
-test("only the intended fixed US $10 monthly price grants Plus", () => {
+test("legacy billing only recognizes the retired price", () => {
   const p = {
     id: "price_1",
     currency: "usd",
@@ -61,43 +61,25 @@ test("Google connection must be verified and match the primary email", async () 
   assert.ok(!hasVerifiedGoogle([], profile.emailAddress));
 });
 
-test("Plus checkout uses a single card subscription and the designated customer portal", async () => {
-  const price = {
-    id: "price_monthly", currency: "usd", active: true, unit_amount: 1000, billing_scheme: "per_unit",
-    recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
-  };
+test("the legacy Stripe adapter exposes the customer portal without checkout", async () => {
   const stripe = new Stripe("sk_test_mock");
   const { mock } = await import("node:test");
-  const lookup = mock.method(stripe.prices, "retrieve", async () => price);
-  const checkout = mock.method(stripe.checkout.sessions, "create", async () => ({
-    id: "cs_test", url: "https://checkout.example.com/test",
-  }));
   const portal = mock.method(stripe.billingPortal.sessions, "create", async () => ({
     url: "https://billing.example.com/test",
   }));
   const api = stripeBilling({
-    STRIPE_PRICE_ID: price.id, STRIPE_PORTAL_CONFIGURATION_ID: "bpc_plus",
+    STRIPE_PRICE_ID: "price_monthly", STRIPE_PORTAL_CONFIGURATION_ID: "bpc_plus",
     PUBLIC_BASE_URL: "https://safedaycares.com",
   }, stripe);
-  await api.checkout("cus_demo", null, 1);
-  assert.equal(lookup.mock.calls[0].arguments[0], price.id);
-  assert.deepEqual(checkout.mock.calls[0].arguments[0], {
-    customer: "cus_demo", mode: "subscription", managed_payments: { enabled: false },
-    allowed_payment_method_types: ["card"], currency: "usd",
-    line_items: [{ price: price.id, quantity: 1 }],
-    success_url: "https://safedaycares.com/alerts?notice=returned",
-    cancel_url: "https://safedaycares.com/alerts",
-  });
+  assert.equal("checkout" in api, false);
+  assert.equal("createCustomer" in api, false);
   await api.portal("cus_demo");
   assert.deepEqual(portal.mock.calls[0].arguments[0], {
     customer: "cus_demo", configuration: "bpc_plus", return_url: "https://safedaycares.com/alerts",
   });
-  price.unit_amount = 1100;
-  await assert.rejects(api.checkout("cus_demo", null, 2), /Incorrect Plus price/);
-  assert.equal(checkout.mock.callCount(), 1);
 });
 
-test("only paid, active Plus periods grant access, including scheduled cancellations", async () => {
+test("legacy payment records reflect active periods including scheduled cancellations", async () => {
   const stripe = new Stripe("sk_test_mock");
   const { mock } = await import("node:test");
   const price = {

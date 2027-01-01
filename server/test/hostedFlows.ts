@@ -170,12 +170,12 @@ export function hostedFlows(
     const guest = await a.get("/alerts?q=810001");
     const html = await guest.text();
     assert.equal(html.match(/>Continue with Google<\/a>/g)?.length, 1);
-    assert.match(html, /data-plan-href=/);
+    assert.doesNotMatch(html, /data-plan-href|checkout|\$10|renew|upgrade|%23plan/i);
     assert.match(html, /class="chosen-daycare"/);
-    assert.match(html, /1 daycare<\/dt><dd>Free/);
-    assert.match(html, /Up to 5 daycares<\/dt><dd>\$10\/month/);
+    assert.match(html, /Free violation alerts/);
+    assert.match(html, /Follow up to 5 daycares/);
     assert.match(html, /clerk\.example\.org\/npm/);
-    assert.match(html, /810001%23plan/);
+    assert.match(html, /%3Fq%3D810001/);
     assert.ok(!html.includes("buy.stripe.com"));
     assert.equal((await a.get("/alerts/client.js")).status, 200);
     assert.ok(!(await a.status()).signedIn);
@@ -237,20 +237,60 @@ export function hostedFlows(
     assert.deepEqual(recipients, [email]);
   });
 
-  run("hosted checkout binds an opaque reference and replays never duplicate access or billing", async (a) => {
+  run("five free follows reach the dashboard and email without creating a Stripe customer", async (a) => {
+    await a.login();
+    const follow = async (n: number) =>
+      (await a.post("/alerts/add", { number: String(810000 + n) })).headers.get("location");
+    for (let n = 1; n <= 5; n++) assert.equal(await follow(n), "/alerts?notice=added");
+    assert.equal(await follow(6), "/alerts?notice=full");
+    assert.equal(await follow(5), "/alerts?notice=already");
+    assert.deepEqual(await a.status(), { signedIn: true, paid: false });
+    const record = await (await a.get("/tx/810001")).text();
+    assert.match(record, /Get free violation alerts/);
+    assert.match(record, /href="\/alerts\?q=810001"/);
+    const addEvents = async (key: string) => pool().query(
+      `INSERT INTO diff_events (event_type,operation_number,source_key,content_hash,payload,alertable)
+       SELECT 'new_violation',n::text, $1 || n::text, 'test', '{}', true
+       FROM generate_series(810001,810006) n`, [key]);
+    await addEvents("batch");
+    const page = await (await a.get("/alerts?q=810006")).text();
+    assert.match(page, /5 of 5 followed/);
+    assert.doesNotMatch(page, /Upgrade|Stripe|\$10|Paused|\/alerts\/add|\/alerts\/billing|checkout/i);
+    const recent = page.slice(page.indexOf("Recent violations"));
+    const messages: string[] = [];
+    // Production worker has no Stripe configuration at all.
+    const workerEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("STRIPE_")));
+    const send = () => sendAlertDigest({ env: workerEnv, db: pool(), sendEmail: async msg => { messages.push(msg.html); } });
+    assert.equal((await send()).sent, 1);
+    assert.equal((await send()).sent, 0);
+    for (const source of [recent, messages[0]]) {
+      for (let n = 1; n <= 5; n++) assert.ok(source.includes("/tx/81000" + n));
+      assert.ok(!source.includes("/tx/810006"));
+    }
+    assert.doesNotMatch(messages[0], /Plus|upgrade|billing|checkout/i);
+    await a.post("/alerts/remove", { number: "810001" });
+    assert.equal(await follow(6), "/alerts?notice=added");
+    assert.equal((await send()).sent, 0, "no backfill after replacing a follow");
+    await addEvents("next");
+    assert.equal((await send()).sent, 1);
+    assert.ok(messages[1].includes("/tx/810006") && !messages[1].includes("/tx/810001"));
+    const { rows: [state] } = await pool().query(
+      "SELECT stripe_customer_id, paid_until, checkout_reference FROM subscribers WHERE clerk_user_id=$1", [user.id]);
+    assert.deepEqual(state, { stripe_customer_id: null, paid_until: null, checkout_reference: null });
+  });
+
+  run("old upgrade forms cannot start checkout and legacy events do not change free follows", async (a) => {
     await a.login();
     assert.equal((await a.post("/alerts/upgrade", {}, "https://other.example.org")).status, 403);
     const redirect = await a.get("/alerts?notice=returned&session_id=untrusted");
     assert.equal(redirect.status, 303);
-    assert.equal(redirect.headers.get("location"), "/alerts?notice=returned#plan");
-    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Checking your payment/);
-    const upgrade = async () => new URL((await a.post("/alerts/upgrade")).headers.get("location")!);
-    const [url, retry] = await Promise.all([upgrade(), upgrade()]);
-    assert.equal(url.href, retry.href);
-    assert.equal(url.origin, "https://buy.stripe.com");
-    assert.equal(url.searchParams.get("locked_prefilled_email"), email);
-    const reference = url.searchParams.get("client_reference_id")!;
-    assert.match(reference, /^[a-f0-9]{64}$/);
+    assert.equal(redirect.headers.get("location"), "/alerts");
+    assert.doesNotMatch(await (await a.get("/alerts?notice=returned")).text(), /payment|checkout|billing/i);
+    const upgrade = async () => (await a.post("/alerts/upgrade")).headers.get("location");
+    assert.deepEqual(await Promise.all([upgrade(), upgrade()]), ["/alerts", "/alerts"]);
+    assert.equal((await a.post("/alerts/billing")).status, 404);
+    const reference = randomBytes(32).toString("hex");
+    await pool().query("UPDATE subscribers SET checkout_reference=$1 WHERE clerk_user_id=$2", [reference, user.id]);
     const { sub, checkout, invoice, end } = payment(a.now);
     const completed = { ...checkout, client_reference_id: reference };
     const kind = "checkout.session.completed";
@@ -264,27 +304,28 @@ export function hostedFlows(
     assert.equal(await a.stripe(kind, completed, { id: "evt_checkout" }), 200);
     assert.ok((await a.status()).paid);
     assert.equal((await pool().query("SELECT 1 FROM plus_events")).rowCount, 3);
-    assert.equal((await upgrade()).origin, "https://billing.stripe.com");
-    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Plus is active/);
+    assert.equal(await upgrade(), "/alerts");
+    assert.equal(new URL((await a.post("/alerts/billing")).headers.get("location")!).origin, "https://billing.stripe.com");
+    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Manage billing/);
     for (let n = 1; n <= 6; n++) {
       const r = await a.post("/alerts/add", { number: "81000" + n });
       assert.equal(r.headers.get("location"), "/alerts?notice=" + (n <= 5 ? "added" : "full"));
     }
     assert.equal(await a.stripe("customer.subscription.updated", { ...sub, cancel_at: end, cancel_at_period_end: true }, { time: 4 }), 200);
-    assert.match(await (await a.get("/alerts")).text(), /Plus ends on/);
+    assert.match(await (await a.get("/alerts")).text(), /5 of 5 followed/);
     assert.ok((await a.status()).paid);
     await a.stripe("customer.subscription.deleted", sub, { time: 8 });
     await a.stripe("customer.subscription.updated", sub, { time: 6 });
     await a.stripe("invoice.paid", invoice, { time: 10 });
     assert.ok(!(await a.status()).paid);
-    assert.match(await (await a.get("/alerts")).text(), /Paused/);
+    assert.doesNotMatch(await (await a.get("/alerts")).text(), /Paused/);
   });
 
   run("hosted purchases cannot be claimed with another payer or the wrong checkout reference", async (a) => {
     await a.login();
     const { sub, checkout, invoice } = payment(a.now);
-    const url = new URL((await a.post("/alerts/upgrade")).headers.get("location")!);
-    const reference = url.searchParams.get("client_reference_id")!;
+    const reference = randomBytes(32).toString("hex");
+    await pool().query("UPDATE subscribers SET checkout_reference=$1 WHERE clerk_user_id=$2", [reference, user.id]);
     for (const [n, data] of [
       { customer_details: { email: "other@example.org" }, client_reference_id: reference },
       { customer_details: { email: "other@example.org" } },
@@ -297,7 +338,7 @@ export function hostedFlows(
       assert.ok(!(await a.status()).paid);
     }
     assert.equal((await pool().query("SELECT 1 FROM plus_subscriptions")).rowCount, 0);
-    assert.equal((await a.post("/alerts/upgrade")).headers.get("location"), url.href);
+    assert.equal((await a.post("/alerts/upgrade")).headers.get("location"), "/alerts");
   });
 
   run("a pending payment and an invalid quantity cannot activate Plus", async (a) => {
@@ -307,7 +348,7 @@ export function hostedFlows(
     await a.stripe("customer.subscription.created", invalid);
     await a.stripe("checkout.session.completed", { ...checkout, payment_status: "unpaid" });
     assert.ok(!(await a.status()).paid);
-    assert.match(await (await a.get("/alerts?notice=returned")).text(), /Check payment again/);
+    assert.doesNotMatch(await (await a.get("/alerts?notice=returned")).text(), /Check payment again|upgrade/i);
     await a.stripe("checkout.session.async_payment_failed", { ...checkout, payment_status: "unpaid" }, { time: 1 });
     assert.ok(!(await a.status()).paid);
     await a.stripe("checkout.session.async_payment_succeeded", checkout, { time: 2 });
@@ -348,6 +389,6 @@ export function hostedFlows(
     await a.stripe("charge.refunded", { payment_intent: "pi_first", refunded: true });
     await a.stripe("invoice_payment.paid", { invoice: "in_safe", payment: { payment_intent: "pi_first" } });
     assert.ok(!(await a.status()).paid);
-    assert.match(await (await a.get("/alerts")).text(), /Check your payment status/);
+    assert.match(await (await a.get("/alerts")).text(), /Follow up to 5 daycares for free/);
   });
 }

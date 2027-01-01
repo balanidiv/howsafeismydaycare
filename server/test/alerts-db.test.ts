@@ -534,24 +534,23 @@ const event = async (number: string, key: string) =>
     [number, key],
   );
 
-dbTest("Clerk accounts serialize the free spot and never add a sixth daycare", async () => {
+dbTest("concurrent free follows serialize at five and never add a sixth daycare", async () => {
   await resetAlertData();
   const { id } = (await accountFor(db(), { userId: "user_parent", email: "parent@example.com" }))!;
   const attempts = await Promise.all(
     ["810001", "810002"].map((num) => transaction(db(), (c) => follow(c, id, num))),
   );
-  assert.deepEqual(attempts.sort(), ["added", "upgrade"]);
-  assert.equal((await db().query("SELECT * FROM subscriptions")).rowCount, 1);
-  await db().query("UPDATE subscribers SET paid_until=now()+interval '1 month'");
+  assert.deepEqual(attempts.sort(), ["added", "added"]);
+  assert.equal((await db().query("SELECT * FROM subscriptions")).rowCount, 2);
   const add = (num: string) => transaction(db(), (c) => follow(c, id, num));
   const outcomes = await Promise.all(Array.from({ length: 7 }, (_, i) => add(String(810001 + i))));
-  assert.equal(outcomes.filter((o) => o === "added").length, 4);
-  assert.equal(outcomes.filter((o) => o === "already").length, 1);
+  assert.equal(outcomes.filter((o) => o === "added").length, 3);
+  assert.equal(outcomes.filter((o) => o === "already").length, 2);
   assert.equal(outcomes.filter((o) => o === "full").length, 2);
   assert.equal((await db().query("SELECT * FROM subscriptions")).rowCount, 5);
 });
 
-dbTest("expired Plus pauses extras at delivery and failed texts keep the event for retry", async () => {
+dbTest("expired billing never pauses the second follow and failed texts still retry", async () => {
   await resetAlertData();
   const id = (
     await db().query(`INSERT INTO subscribers (email,confirmed_at,paid_until,delivery,phone,sms_consent_at)
@@ -559,6 +558,7 @@ dbTest("expired Plus pauses extras at delivery and failed texts keep the event f
   ).rows[0].id;
   for (const num of ["810001", "810002"]) await transaction(db(), (c) => follow(c, id, num));
   await db().query("UPDATE subscribers SET paid_until=now()-interval '1 hour'");
+  await db().query("UPDATE facilities SET operation_name='Second Center' WHERE operation_number='810002'");
   await event("810002", "extra");
   const sent: string[] = [];
   const opts = {
@@ -572,7 +572,8 @@ dbTest("expired Plus pauses extras at delivery and failed texts keep the event f
       assert.fail("wrong channel");
     },
   };
-  assert.equal((await sendAlertDigest(opts)).sent, 0);
+  assert.equal((await sendAlertDigest(opts)).sent, 1);
+  assert.match(sent[0], /Second Center/);
   await event("810001", "free");
   assert.equal(
     (
@@ -590,26 +591,20 @@ dbTest("expired Plus pauses extras at delivery and failed texts keep the event f
   assert.match(sent[0], /STOP/);
   assert.equal((await sendAlertDigest(opts)).sent, 0);
   await db().query("UPDATE subscribers SET paid_until=now()+interval '1 month'");
-  assert.equal((await sendAlertDigest(opts)).sent, 1);
+  assert.equal((await sendAlertDigest(opts)).sent, 0);
 });
 
-dbTest("Google-linked dashboard, verified SMS, opt-out, signed checkout and cancellation", async () => {
+dbTest("Google-linked dashboard, verified SMS, opt-out and legacy billing independence", async () => {
   await resetAlertData();
   await db().query("UPDATE facilities SET city='AUSTIN',zipcode='78704' WHERE operation_number='810001'");
   let signedIn = false;
   let requests = 0;
   let paid = false;
-  let count = 0;
   const billing: Billing = {
-    createCustomer: async () => {
-      count++;
-      return "cus_demo";
-    },
     current: async () => ({
       until: paid ? Math.floor(Date.now() / 1000) + 3000 : 0,
       hasSubscription: paid,
     }),
-    checkout: async () => ({ id: "cs_1", url: "https://checkout.example.com/1" }),
     portal: async () => "https://billing.example.com/",
     eventCustomer: (raw, sig) => {
       if (!Buffer.isBuffer(raw) || sig !== "test-signed") throw Error("signature");
@@ -662,7 +657,7 @@ dbTest("Google-linked dashboard, verified SMS, opt-out, signed checkout and canc
       403,
     );
     assert.match((await post("/alerts/add", { number: "810001" })).headers.get("location")!, /added/);
-    assert.match((await post("/alerts/add", { number: "810002" })).headers.get("location")!, /upgrade/);
+    assert.match((await post("/alerts/add", { number: "810002" })).headers.get("location")!, /added/);
     const phone = "(512) 555-0123";
     await post("/alerts/phone", { phone });
     assert.equal(requests, 0);
@@ -697,10 +692,11 @@ dbTest("Google-linked dashboard, verified SMS, opt-out, signed checkout and canc
     assert.match(await home(), /Alerts are paused/);
     await post("/alerts/email");
     assert.match(await home(), /Email to demo/);
-    const checkouts = await Promise.all([post("/alerts/upgrade"), post("/alerts/upgrade")]);
-    assert.equal(count, 1);
-    for (const response of checkouts)
-      assert.equal(response.headers.get("location"), "https://checkout.example.com/1");
+    for (const response of await Promise.all([post("/alerts/upgrade"), post("/alerts/upgrade")]))
+      assert.equal(response.headers.get("location"), "/alerts");
+    assert.equal((await post("/alerts/billing")).status, 404);
+    assert.equal((await db().query("SELECT 1 FROM subscribers WHERE stripe_customer_id IS NOT NULL")).rowCount, 0);
+    await db().query("UPDATE subscribers SET stripe_customer_id='cus_demo'");
     const hook = (signature: string) =>
       fetch(base + "/hooks/stripe", {
         method: "POST",
@@ -711,16 +707,17 @@ dbTest("Google-linked dashboard, verified SMS, opt-out, signed checkout and canc
         body: "{}",
       });
     assert.equal((await hook("bad")).status, 400);
-    assert.match(await home(), /1 of 1 spot/);
+    assert.match(await home(), /2 of 5 followed/);
     paid = true;
     assert.equal((await hook("test-signed")).status, 200);
     assert.equal((await hook("test-signed")).status, 200);
-    assert.match(await home(), /1 of 5 spots/);
-    assert.equal((await post("/alerts/upgrade")).headers.get("location"), "https://billing.example.com/");
-    assert.match((await post("/alerts/add", { number: "810002" })).headers.get("location")!, /added/);
+    assert.match(await home(), /2 of 5 followed/);
+    assert.equal((await post("/alerts/upgrade")).headers.get("location"), "/alerts");
+    assert.equal((await post("/alerts/billing")).headers.get("location"), "https://billing.example.com/");
+    assert.match((await post("/alerts/add", { number: "810002" })).headers.get("location")!, /already/);
     paid = false;
     await reconcile(db(), billing, "cus_demo");
-    assert.match(await home(), /Paused/);
+    assert.doesNotMatch(await home(), /Paused/);
     await post("/alerts/remove", { number: "810001" });
     assert.doesNotMatch(await home(), /Paused/);
     await post("/alerts/logout");
@@ -1023,9 +1020,9 @@ dbTest(
       assert.deepEqual([emails, texts], [2, 0]);
       const { signInPage } = await import("../src/alertPages.js");
       const html = signInPage({ ...env, ENABLE_SMS: "false" }, "810001");
-      assert.match(html, /verified Google email/);
-      assert.match(html, /Up to 5 daycares<\/dt><dd>\$10\/month/);
-      assert.match(html, /renews monthly until canceled/);
+      assert.match(html, /Free violation alerts/);
+      assert.match(html, /Follow up to 5 daycares/);
+      assert.doesNotMatch(html, /stripe|renew|checkout|upgrade|\$10/i);
       assert.doesNotMatch(html, forbidden);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -1212,7 +1209,7 @@ dbTest("email-only Plus follows signed Stripe state, retries verification and un
   try {
     assert.equal(await add("810001"), "added");
     await webhook("checkout.session.completed");
-    assert.match(await home(), /1 of 1 spot/);
+    assert.match(await home(), /1 of 5 followed/);
     subscription.status = "active";
     await webhook("invoice.paid");
     assert.equal(await add("810002"), "added");
@@ -1223,7 +1220,7 @@ dbTest("email-only Plus follows signed Stripe state, retries verification and un
     subscription.status = "past_due";
     await webhook("invoice.payment_failed");
     await webhook("invoice.paid"); // A late event cannot restore expired access.
-    assert.match(await home(), /Paused/);
+    assert.doesNotMatch(await home(), /Paused/);
     subscription.status = "active";
     await webhook("customer.subscription.updated");
     await event("810002", "paid-test");
@@ -1238,10 +1235,10 @@ dbTest("email-only Plus follows signed Stripe state, retries verification and un
     assert.equal(sent.length, 1);
     const url = base + "/unsubscribe" + new URL(sent[0]).search;
     await fetch(url);
-    assert.match(await home(), /2 of 5 spots/);
+    assert.match(await home(), /2 of 5 followed/);
     await fetch(url, { method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }) });
     assert.doesNotMatch(await home(), /Daycares you follow/);
-    assert.match(await home(), /Manage billing or cancel Plus/);
+    assert.match(await home(), /Manage billing/);
     await event("810002", "after-unsubscribe");
     assert.equal((await deliver(true)).sent, 0);
   } finally {

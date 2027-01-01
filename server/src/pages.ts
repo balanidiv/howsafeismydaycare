@@ -383,7 +383,7 @@ export function renderFacilityPage(opts: {
   <header class="main-head">
     <nav class="wrap" aria-label="Main">
       <a class="home" href="/" aria-label="HowSafe home">${wordmark}</a>
-      ${sample ? '<a class="sample" href="/demo">Sample record<span class="sr">. Demo controls, no charges or emails.</span></a>' : ""}
+      ${sample ? '<a class="sample" href="/demo">Sample record<span class="sr">. Demo controls. No emails are sent.</span></a>' : ""}
       ${headerLink}
     </nav>
   </header>

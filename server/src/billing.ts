@@ -39,14 +39,6 @@ export function stripeBilling(
       const obj = event.data.object as { customer?: string };
       return typeof obj.customer === "string" ? obj.customer : null;
     },
-    async createCustomer(id: string, email: string) {
-      return (
-        await stripe.customers.create(
-          { email, metadata: { howsafe_id: id } },
-          { idempotencyKey: "howsafe-customer-" + id },
-        )
-      ).id;
-    },
     async current(customer: string) {
       const subs = await stripe.subscriptions.list({ customer, status: "all", limit: 100 });
       const existing = subs.data.filter((s) => !["canceled", "incomplete_expired"].includes(s.status));
@@ -64,32 +56,6 @@ export function stripeBilling(
         }
       }
       return { until, hasSubscription: existing.length > 0 };
-    },
-    async checkout(customer: string, previous: string | null, generation: number) {
-      if (previous) {
-        const old = await stripe.checkout.sessions.retrieve(previous);
-        if (old.customer !== customer) throw new Error("Wrong customer");
-        if (old.status === "open" && old.url) return { id: old.id, url: old.url };
-        if (old.status === "complete") throw new Error("Checkout awaiting reconciliation");
-      }
-      const price = await stripe.prices.retrieve(priceId);
-      if (!price.active || !isPlusPrice(price, priceId)) throw new Error("Incorrect Plus price");
-      const session = await stripe.checkout.sessions.create(
-        {
-          customer,
-          mode: "subscription",
-          // Managed Payments rejects explicit payment methods on accounts where it defaults on.
-          managed_payments: { enabled: false },
-          allowed_payment_method_types: ["card"],
-          currency: "usd",
-          line_items: [{ price: priceId, quantity: 1 }],
-          success_url: base + "?notice=returned",
-          cancel_url: base,
-        },
-        { idempotencyKey: "howsafe-plus-" + customer + "-" + (previous || "initial-" + generation) },
-      );
-      if (!session.url) throw new Error("Missing checkout URL");
-      return { id: session.id, url: session.url };
     },
     async portal(customer: string) {
       const session = await stripe.billingPortal.sessions.create({
@@ -121,28 +87,11 @@ export async function reconcile(pool: pg.Pool, api: Billing, customer: string) {
   });
 }
 
-export async function billingLink(pool: pg.Pool, api: Billing, id: string, portal: boolean) {
-  return transaction(pool, async (c) => {
-    const owner = (
-      await c.query(
-        `SELECT stripe_customer_id,checkout_session_id,checkout_generation,email
-      FROM subscribers WHERE id=$1 FOR UPDATE`,
-        [id],
-      )
-    ).rows[0];
-    let customer = owner.stripe_customer_id;
-    if (portal) {
-      if (!customer) throw new Error("No billing account");
-      return api.portal(customer);
-    }
-    if (!customer) {
-      customer = await api.createCustomer(id, owner.email);
-      await c.query("UPDATE subscribers SET stripe_customer_id=$2 WHERE id=$1", [id, customer]);
-    }
-    const state = await api.current(customer);
-    if (state.hasSubscription) return api.portal(customer);
-    const session = await api.checkout(customer, owner.checkout_session_id, owner.checkout_generation);
-    await c.query("UPDATE subscribers SET checkout_session_id=$2 WHERE id=$1", [id, session.id]);
-    return session.url;
-  });
+// Legacy customers may still need receipts or cancellation. Never start a checkout.
+export async function billingLink(pool: pg.Pool, api: Billing, id: string) {
+  const { rows: [owner] } = await pool.query(
+    "SELECT stripe_customer_id FROM subscribers WHERE id=$1 AND clerk_user_id IS NOT NULL", [id],
+  );
+  if (!owner?.stripe_customer_id) throw new Error("No billing account");
+  return api.portal(owner.stripe_customer_id);
 }

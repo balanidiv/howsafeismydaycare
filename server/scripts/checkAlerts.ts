@@ -58,6 +58,21 @@ await check("Google sign-in returns to the selected daycare", async () => {
   const client = await get("/alerts/client.js");
   assert(client.ok && (await client.text()).includes("/alerts/session"), "Account script missing");
 });
+await check("Free alerts for five daycares with no checkout", async () => {
+  for (const path of ["/alerts", "/alerts?notice=returned", "/terms", "/support", "/tx/1109946"]) {
+    const response = await get(path);
+    assert(response.ok, "Could not load " + path);
+    const html = await response.text();
+    assert(!/\$10|\/alerts\/upgrade|plus subscription|buy\.stripe\.com|data-plan-href|renews monthly/i.test(html),
+      "Old paid signup on " + path);
+    if (path.startsWith("/tx/")) {
+      assert(html.includes("Get free violation alerts") && html.includes('href="/alerts?q=1109946"'),
+        "Daycare follow link missing");
+    } else {
+      assert(/follow up to 5 daycares/i.test(html) && /free/i.test(html), "Free limit missing on " + path);
+    }
+  }
+});
 await check("Signed-out visitor has no account or plan", async () => {
   const response = await get("/alerts/session");
   const session = await response.json();

@@ -1,4 +1,4 @@
-import { icon } from "./daycareIcons.js";
+import { icon, wordmark } from "./daycareIcons.js";
 import {
   HHSC_SEARCH,
   accountsConfigured,
@@ -22,11 +22,13 @@ export function layout(opts: {
   body: string;
   env?: NodeJS.ProcessEnv;
   alertsPage?: boolean;
+  inkHeader?: boolean;
   daycarePage?: boolean;
   canonicalPath?: string;
 }): string {
   const desc =
     opts.description || "Search Texas daycare licenses, inspections and violations from Texas HHSC.";
+  const accountLayout = opts.alertsPage || opts.inkHeader;
   const headerLink = opts.alertsPage
     ? '<a class="rubric-link" href="/">Find a daycare</a>'
     : accountsConfigured(opts.env)
@@ -64,10 +66,10 @@ export function layout(opts: {
   <header class="chrome">
     <div class="wrap chrome-inner">
       <a class="logo" href="/" aria-label="HowSafe home">
-        <svg width="33" height="35" viewBox="0 0 34 36" fill="none" aria-hidden="true">
+        ${accountLayout ? wordmark : `<svg width="33" height="35" viewBox="0 0 34 36" fill="none" aria-hidden="true">
           <path d="M2 12 17 1l15 11v8q0 9-15 15Q2 29 2 20Z" fill="currentColor"/>
           <path d="M10 18l5 5 10-11" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>HowSafe</a>
+        </svg>HowSafe`}</a>
       ${headerLink}
     </div>
   </header>
@@ -133,5 +135,5 @@ export function subscribeForm(
   }
   if (!accountsConfigured(env)) return alertsComingSoon();
   const channel = smsConfigured(env ?? process.env) ? "email or text" : "email";
-  return `<a class="clerk-login action" href="/alerts?q=${encodeURIComponent(operationNumber)}">${icon("bell")}Get violation alerts<span class="sr"> by ${channel}. One daycare free.</span></a>`;
+  return `<a class="clerk-login action" href="/alerts?q=${encodeURIComponent(operationNumber)}">${icon("bell")}Get free violation alerts<span class="sr"> by ${channel}</span></a>`;
 }

@@ -98,8 +98,8 @@ export function billingConfigured(env: NodeJS.ProcessEnv): boolean {
   );
 }
 
-export const FREE = 1;
-export const PLUS = 5;
+// The same watchlist is available to every verified parent, regardless of billing history.
+export const FOLLOW_LIMIT = 5;
 export const CONSENT_VERSION = "v1";
 export const SMS_CONSENT =
   "I agree to receive recurring automated HowSafe daycare updates at this number when new violations appear. Frequency varies. Message and data rates may apply. Reply STOP to stop or HELP for help. Consent is optional and is not required to purchase.";

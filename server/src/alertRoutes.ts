@@ -1,8 +1,7 @@
 import express from "express";
 import type pg from "pg";
 import {
-  FREE,
-  PLUS,
+  FOLLOW_LIMIT,
   accountsConfigured,
   billingConfigured,
   clerkFrontend,
@@ -176,7 +175,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       if (req.query.session_id !== undefined) {
         // Never authorize a transaction from the return URL. Strip the Checkout
         // identifier before loading scripts or navigating anywhere else.
-        res.redirect(303, "/alerts?notice=returned#plan");
+        res.redirect(303, "/alerts");
         return;
       }
       const notice = String(req.query.notice || "");
@@ -184,7 +183,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       const identity = await auth.identity(req);
       if (!identity) {
         const daycare = hosted && /^\d+(?:-\s*\d+)?$/.test(q) ? await getFacilityByNumber(db(), q) : null;
-        res.send(signInPage(env, q, notice === "returned", daycare?.removed_from_source ? null : daycare));
+        res.send(signInPage(env, q, daycare?.removed_from_source ? null : daycare));
         return;
       }
       const account = await currentAccount(identity);
@@ -217,7 +216,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
       JOIN diff_events e ON e.operation_number=s.operation_number AND e.created_at>=s.created_at
       LEFT JOIN facilities f ON f.operation_number=e.operation_number
       WHERE e.alertable AND e.event_type='new_violation' ORDER BY e.id DESC LIMIT 80`,
-        [account.id, account.paid ? PLUS : FREE],
+        [account.id, FOLLOW_LIMIT],
       );
       const updates = recent.rows.map((r) => ({
         name: r.operation_name || r.operation_number,
@@ -245,6 +244,11 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         res.sendStatus(404);
         return;
       }
+      // A form in an old tab must never open checkout, even with Stripe configured.
+      if (action === "upgrade") {
+        res.redirect(303, "/alerts");
+        return;
+      }
       if (action === "logout") {
         await auth.logout(req);
         if (hosted) {
@@ -254,7 +258,7 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
         return;
       }
       if (
-        !["add", "remove", "phone", "verify", "email", "both", "texts", "billing", "upgrade"].includes(
+        !["add", "remove", "phone", "verify", "email", "both", "texts", "billing"].includes(
           action,
         )
       ) {
@@ -326,10 +330,10 @@ export function registerAlerts(app: express.Express, { env, db, deps }: Settings
           );
         } else if (action === "verify" && sms) {
           back((await finishVerification(db(), id, String(req.body.code || ""), sms)) ? "sms" : "invalid");
-        } else if ((action === "upgrade" || action === "billing") && useLink) {
-          res.redirect(303, await hostedBillingLink(db(), env, id, action === "billing"));
-        } else if ((action === "upgrade" || action === "billing") && billing) {
-          res.redirect(303, await billingLink(db(), billing, id, action === "billing"));
+        } else if (action === "billing" && account.customer && useLink) {
+          res.redirect(303, await hostedBillingLink(db(), env, id));
+        } else if (action === "billing" && account.customer && billing) {
+          res.redirect(303, await billingLink(db(), billing, id));
         } else {
           res.sendStatus(404);
         }

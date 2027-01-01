@@ -16,7 +16,7 @@ test("preview pages use isolated local sign-in and escaped search", () => {
   }
 });
 
-test("demo follows, billing limits, email preview and unsubscribe survive a JSON round-trip", () => {
+test("five free demo follows, email preview and unsubscribe survive a JSON round-trip", () => {
   let state = fresh();
   function post(path: string, number = "") {
     state = JSON.parse(JSON.stringify(state));
@@ -27,15 +27,18 @@ test("demo follows, billing limits, email preview and unsubscribe survive a JSON
   assert.equal(state.saved.length, 0);
   post("/demo/google");
   add(1);
-  add(2);
-  assert.equal(state.saved.length, 1);
-  post("/demo/upgrade");
-  for (let i = 2; i <= 6; i++) add(i);
+  for (let i = 2; i <= 5; i++) add(i);
   assert.equal(state.saved.length, 5);
-  post("/demo/cancel");
-  post("/demo/violation", "900002");
-  assert.equal(state.updates.length, 0);
+  assert.deepEqual(add(6), { redirect: "/alerts?notice=full" });
+  assert.equal(state.saved.length, 5);
+  assert.deepEqual(add(5), { redirect: "/alerts?notice=already" });
+  const page = previewRouter(state, { method: "GET", path: "/alerts", args: { q: "900006" } });
+  assert.ok("html" in page);
+  assert.doesNotMatch(page.html, /\$10|stripe|checkout|plus|upgrade|\/alerts\/add/i);
   post("/alerts/remove", "900001");
+  assert.deepEqual(add(6), { redirect: "/alerts?notice=added" });
+  post("/demo/violation", "900001");
+  assert.equal(state.updates.length, 0);
   post("/demo/violation", "900002");
   assert.equal(state.updates.length, 1);
   const preview = previewRouter(state, {

@@ -248,14 +248,17 @@ test("the alert dashboard offers a follow action only when there is room", () =>
       q: "Example", results: [facility()], page: 1, updates: [], notice: "",
     });
   }
-  const free = show(false, 1);
-  assert.match(free, /Add four more daycares for \$10\/month/);
-  assert.match(free, /upgrade to Plus/);
-  assert.doesNotMatch(free, /action="\/alerts\/add"|mobile number/i);
-  assert.match(show(true, 4), /action="\/alerts\/add"/);
-  const full = show(true, 5);
-  assert.match(full, /All spots are in use/);
-  assert.doesNotMatch(full, /action="\/alerts\/(add|upgrade)"/);
+  for (const paid of [false, true]) {
+    for (let i = 0; i < 5; i++) {
+      const html = show(paid, i);
+      assert.match(html, /action="\/alerts\/add"/);
+      assert.doesNotMatch(html, /upgrade|\$10|free spot|mobile number|buy\.stripe\.com/i);
+      if (!paid) assert.doesNotMatch(html, /billing|Stripe|Plus/);
+    }
+    const full = show(paid, 5);
+    assert.match(full, /Remove one/);
+    assert.doesNotMatch(full, /action="\/alerts\/(add|upgrade)"/);
+  }
 });
 
 test("an inspection flagged before the finding arrives does not claim zero violations", () => {
@@ -274,7 +277,7 @@ test("an inspection flagged before the finding arrives does not claim zero viola
     assert.match(html, /A reported violation has no linked finding/);
     assert.doesNotMatch(html, /0 violations in the last/);
     assert.ok(html.includes("Last inspection " + new Date(now - 86400000).toLocaleDateString(
-      "en-US", { year: "numeric", month: "short", day: "numeric" },
+      "en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" },
     )));
   }
   assert.match(detail, /future date/);

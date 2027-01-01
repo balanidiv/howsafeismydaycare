@@ -98,12 +98,6 @@ footer .site-footer {
   gap: 0 12px;
   font-variant-numeric: tabular-nums;
 }
-.alert-hub #plan form[action="/alerts/upgrade"] button:not(:hover) {
-  border: 1px solid var(--grade-a);
-  background: transparent;
-  color: var(--grade-a);
-  box-shadow: none;
-}
 .alert-hub nav a[rel="next"] {
   margin-left: auto;
 }
@@ -146,37 +140,99 @@ footer .site-footer {
 .policy a, .alert-hub p a { text-underline-offset: 3px; }
 .site-footer nav { display: flex; gap: 0 20px; flex-wrap: wrap; }
 
-/* The price list shares one sign-in action. Only signed-in parents can buy Plus. */
-.alert-hub[data-signed-out] { max-width: 540px; }
-.chosen-daycare { margin: 22px 0 0; }
-.chosen-daycare a { color: var(--grade-a); font-weight: 650; }
-.alert-hub .signup, .alert-hub > #plan {
-  padding: clamp(18px, 3vw, 26px);
-  border: 1px solid #c9ddd3;
-  border-radius: 22px;
-  background: var(--glass, white);
-  box-shadow: var(--edge);
+/* Continue the Ink daycare page through sign-in and the watchlist. */
+@font-face {
+  font-family: Allo;
+  src: url("/fonts/allo-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }
-.alert-hub #plan { scroll-margin-top: 96px; }
-.alert-hub > #plan { background: #e5f2eb; }
-.signup dl { margin: 0; }
-.signup dl div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 16px;
-  flex-wrap: wrap;
+body:has(.wrap.alert-hub) {
+  --paper: #fff;
+  --ink: #171819;
+  --grade-a: #1c2329;
+  --grade-f: #454a52;
+  --muted: #5c6165;
+  --hair: #e0e3e6;
+  background: white;
+  font: 450 1rem/1.5 Allo, system-ui, sans-serif;
+  font-variation-settings: "ROND" 44;
+  -webkit-font-smoothing: antialiased;
 }
-.signup dl div + div {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--hair);
+body:has(.alert-hub) .chrome {
+  margin: 0 auto;
+  position: static;
+  width: min(1088px, 100% - 40px);
+  background: white;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0;
 }
-.signup dd { margin: 0; color: var(--grade-a); font-weight: 700; }
-.alert-hub .signup .clerk-login { margin: 20px 0 0; width: 100%; }
-.alert-hub .signup .alert-note { margin: 10px 0 0; }
+body:has(.alert-hub) .chrome .chrome-inner { max-width: none; margin: 0; min-height: clamp(66px, 8vw, 82px); }
+body:has(.alert-hub) .chrome .rubric-link {
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 590 1rem/1.2 Allo, system-ui, sans-serif;
+}
+body:has(.alert-hub) .chrome .logo { font-family: inherit; }
+.chrome .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-size: clamp(1.3rem, 4vw, 1.77rem);
+  font-weight: 820;
+  letter-spacing: -.025em;
+  font-variation-settings: "ROND" 80;
+}
+.chrome .brand .house { width: 1.34em; height: auto; color: #22272a; }
+main.alert-hub { width: min(760px, 100% - 40px); padding-block: clamp(30px, 6vw, 68px); }
+.alert-hub[data-signed-out] { max-width: 490px; padding-block: clamp(38px, 9vw, 102px); }
+main.alert-hub h1, main.alert-hub h2 {
+  font-family: inherit;
+  color: var(--ink);
+  font-variation-settings: "ROND" 80;
+  font-weight: 705;
+  letter-spacing: -.016em;
+}
+main.alert-hub h1 { font-size: clamp(2rem, 5vw, 3.15rem); font-weight: 755; }
+.alert-hub .alert-lead { color: #313538; margin: 14px 0 22px; text-wrap: pretty; }
+.alert-hub .alert-banner { background: #e5f5ff; color: #183356; border-radius: 12px; }
+.alert-hub .chosen-daycare {
+  border-block: 1px solid var(--hair);
+  margin: 24px 0 0;
+  padding: 18px 0;
+  color: var(--muted);
+}
+.chosen-daycare a { color: var(--ink); font-size: 1.17rem; font-weight: 675; text-decoration: none; }
+.chosen-daycare a:hover, body:has(.alert-hub) .chrome .rubric-link:hover { text-decoration: underline; }
+.alert-hub .alert-panel.signup { padding: 0; margin: 24px 0 12px; border: 0; }
+.alert-hub .signup .clerk-login { margin: 0; width: 100%; min-height: 53px; align-items: center; }
+.alert-hub .alert-panel .clerk-login, main.alert-hub button:not(.quiet) {
+  border-radius: 13px;
+  font-weight: 635;
+  box-shadow: none;
+  background: var(--grade-a);
+  color: white;
+}
+.alert-hub .alert-panel .clerk-login:hover, main.alert-hub button:not(.quiet):hover { background: #454a52; }
+.alert-hub[data-signed-out] .alert-note { text-align: center; text-wrap: balance; }
+.alert-hub[data-signed-out] .alert-note:last-child { margin-top: 24px; font-size: .875rem; }
+main.alert-hub .alert-search input { border-radius: 12px; padding-inline: 14px; }
+.alert-hub .alert-title span, .alert-hub .alert-title form { flex: none; }
+.alert-hub #following { border-color: var(--hair); border-width: 1px; }
+.alert-hub #following ul, .alert-hub #find ul { margin-bottom: 0; }
+.alert-hub #following li:first-child, .alert-hub #find li:first-child { border-top: 0; }
 .alert-hub .alert-note + .alert-note { margin-top: 12px; }
-.alert-hub #plan small { display: block; margin-top: 12px; }
-.alert-hub #plan p a { white-space: normal; }
-.alert-hub #plan form { margin-top: 14px; }
 .alert-hub [hidden] { display: none; }
+body:has(.alert-hub) footer { background: #fff; }
+body:has(.alert-hub) .site-footer { max-width: 1088px; color: var(--muted); font: inherit; font-size: .91rem; }
+@media (max-width: 30rem) {
+  .alert-hub #following .alert-title { align-items: baseline; flex-wrap: wrap; }
+  .alert-hub .alert-lead { font-size: 1.05rem; }
+  .alert-hub .alert-panel li { gap: 8px; }
+  body:has(.alert-hub) .chrome .rubric-link { font-size: .9rem; }
+}

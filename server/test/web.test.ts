@@ -187,7 +187,9 @@ test("Clerk middleware directs signed-out parents back to the same daycare after
     assert.equal(target.origin,"https://app.example.com");
     assert.equal(target.pathname,"/alerts");
     assert.equal(target.searchParams.get("q"),"5909- 667");
-    assert.doesNotMatch(page,/name="email"|hs_session/);
+    assert.doesNotMatch(page,/name="email"|hs_session|checkout|upgrade|\$10|stripe/i);
+    assert.match(page,/Free violation alerts/);
+    assert.match(page,/Follow up to 5 daycares/);
   } finally { await closeServer(server); }
 });
 
@@ -282,7 +284,7 @@ test("readiness distinguishes a healthy process from a current Texas snapshot", 
   }
 });
 
-test("support and policy pages are available before sign-in and explain separate cancellation", async () => {
+test("support and policy pages describe free alerts without offering checkout", async () => {
   const server = await listen(createApp({ PUBLIC_BASE_URL: "https://safedaycares.com" }));
   try {
     const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
@@ -294,9 +296,10 @@ test("support and policy pages are available before sign-in and explain separate
       assert.match(html, /href="\/privacy"/);
       assert.match(html, /href="\/terms"/);
       assert.match(html, /href="\/support"/);
+      assert.doesNotMatch(html, /\$10|upgrade|SafeDaycares Plus|buy\.stripe\.com|renew[s ]|billing\.stripe\.com/i);
       if (path !== "/privacy") {
-        assert.match(html, /case by case/);
-        assert.match(html, /confirm cancellation in Stripe/);
+        assert.match(html, /Follow up to 5 daycares for free/);
+        assert.match(html, /Unsubscribe/);
       }
     }
     const alias = await fetch(base + "/alerts?q=112236", {
@@ -432,7 +435,7 @@ test("canonical host pass-through, www and railway.app redirect, health and mcp 
   }
 });
 
-function facilityRow(over: Record<string, unknown>) {
+function facilityRow<T extends Record<string, unknown>>(over: T) {
   return {
     operation_status: "Y",
     temporarily_closed: "NO",

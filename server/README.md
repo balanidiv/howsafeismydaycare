@@ -1,6 +1,6 @@
 # Texas snapshot server (SAFE-7)
 
-Daily HHSC ingest, server-rendered facility pages, a public MCP endpoint, and optional email alerts for new violations. See [Alerts setup](ALERTS.md) for accounts, delivery, and Plus billing.
+Daily HHSC ingest, server-rendered facility pages, a public MCP endpoint, and optional email alerts for new violations. See [Alerts setup](ALERTS.md) for accounts and free delivery.
 
 GitHub Pages forwards old search and facility links to https://safedaycares.com. The standalone fictional demo under server/demo remains separate.
 
@@ -13,7 +13,7 @@ Coverage is **Texas only**. The server publishes mandatory Texas v1 grades and c
 | Web | `GET /`, `GET /tx/{operation_number}`, `/about`, `/sitemap.xml`, `/robots.txt`, `/llms.txt` |
 | MCP | Streamable HTTP at `POST /mcp` (official TypeScript SDK, stateless). Tools: `search_facilities`, `get_facility_record`, `list_recent_violations`. Anonymous, read-only, 60 calls / 5 min / IP → 429. No tool sends email. |
 | Cron | One-shot `node dist/refresh.js --scheduled` — paginates the three SODA datasets, upserts, diffs, then exits |
-| Alerts | See ALERTS.md for Google-only Clerk, verified sends and Stripe configuration. |
+| Alerts | See ALERTS.md for Google sign-in and free violation alerts for up to five providers. |
 
 No ads, no daycare ads, no tracking scripts.
 
@@ -59,7 +59,7 @@ DATABASE_URL=postgres://localhost/howsafe SMOKE_CITY=AUSTIN SMOKE_LIMIT=25 npm r
 
 Production uses two services with the same repository, Dockerfile, and PostgreSQL database. Both services have explicit Railway build and deploy settings. The legacy JSON files are examples. Neither service relies on reading them at launch.
 
-For a release, deploy the same tested commit to both `web` and `refresh-cron`. Check the actual commit in each deployment. Verify the web health and statewide data at `/health` and `/ready`. Check `/ready/alerts` and the next scheduled worker log for delivery failures or a stale import. See [accounts and billing](ALERTS.md) for the production integration settings.
+For a release, deploy the same tested commit to both `web` and `refresh-cron`. Check the actual commit in each deployment. Verify the web health and statewide data at `/health` and `/ready`. Check `/ready/alerts` and the next scheduled worker log for delivery failures or a stale import. See [accounts and alerts](ALERTS.md) for the production integration settings.
 
 **Web service**
 
@@ -81,7 +81,7 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Railway Postgres plugin URL |
-| `PUBLIC_BASE_URL` | yes in prod | Set to https://safedaycares.com for canonical URLs, sign-in, billing returns and email. Alternate hosts redirect here. Health, MCP, signed hooks and one-click unsubscribe POSTs stay on the requested host. |
+| `PUBLIC_BASE_URL` | yes in prod | Set to https://safedaycares.com for canonical URLs, sign-in and email. Alternate hosts redirect here. Health, MCP, signed hooks and one-click unsubscribe POSTs stay on the requested host. |
 | `SODA_APP_TOKEN` | no | Socrata app token; polite `$limit`/`$offset` still applies |
 | `RESEND_API_KEY` | no | If unset (or `ALERTS_FROM` unset), alerts stay dark |
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
@@ -91,15 +91,15 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 
 Optional refresh filters (cron or CLI): `REFRESH_CITY`, `REFRESH_LIMIT`, or argv `--city=AUSTIN --limit=25 --no-alerts`.
 
-### Email alerts and Plus
+### Free violation alerts
 
 - Per-facility sign-in link on `/tx/{operation_number}` (hidden when the facility is no longer in Texas records)
-- [Clerk](ALERTS.md) authenticates alert accounts. Parents choose Follow after signing in.
+- [Clerk](ALERTS.md) authenticates alert accounts. Parents choose Follow after signing in. All five spots are free.
 - The email link displays a confirmation page. An unsubscribe POST stops alerts and clears the list.
 - A successful statewide refresh immediately checks new violations. Each followed daycare tracks its last emailed event independently.
 - The first successful statewide import creates a baseline without sending notifications.
 - Resend delivers up to 100 digest emails per day. Clerk handles Google sign-in separately.
-- See [setup and staged verification](ALERTS.md) for email delivery and billing.
+- See [setup and staged verification](ALERTS.md) for email delivery.
 
 ## Schema
 

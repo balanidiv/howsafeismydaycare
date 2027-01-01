@@ -29,11 +29,11 @@ export function gradeJsPath(): string {
 export function applicationStyles(): string {
   return [
     path.join(repoRoot(), "styles.css"),
-    path.join(here, "alerts-ui.css"),
     path.join(here, "records.css"),
     path.join(here, "directory.css"),
     path.join(here, "glass.css"),
     path.join(here, "map.css"),
+    path.join(here, "alerts-ui.css"),
   ].map((file) => fs.readFileSync(file, "utf8")).join("\n");
 }
 

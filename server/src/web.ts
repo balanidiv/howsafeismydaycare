@@ -263,7 +263,7 @@ export function createApp(
         renderSimple(
           result.ok ? "Unsubscribed" : "Unsubscribe link not found",
           result.ok
-            ? "Daycare alerts have stopped. If you have Plus, sign in to manage billing separately."
+            ? "You’re unsubscribed. All daycares were removed from your list."
             : "That unsubscribe token was not recognized."
         )
       );
@@ -272,9 +272,10 @@ export function createApp(
     res.send(
       layout({
         title: "Stop daycare alerts",
+        inkHeader: true,
         env,
         body: `<main class="wrap alert-hub">
-      <h1>Stop all daycare alerts?</h1><p>This removes all followed daycares. You can cancel Plus separately in <a href="/alerts">billing settings</a>.</p>
+      <h1>Stop all daycare alerts?</h1><p>This removes every daycare you follow. You can follow a daycare again at any time.</p>
       <form method="post"><input type="hidden" name="token" value="${escapeHtml(req.query.token)}"><button>Unsubscribe</button></form></main>`,
       })
     );

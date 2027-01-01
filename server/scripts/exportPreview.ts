@@ -25,13 +25,17 @@ const result = await build({
   }],
 });
 const js = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
+const ink = inlineDaycareStyles();
+const font = ink.match(/@font-face\s*\{[^}]+\}/)?.[0];
+if (!font) throw new Error("Missing Allo font");
+const withoutFont = (css: string) => css.replace(/@font-face\s*\{[^}]*allo-variable\.woff2[^}]*\}/i, "");
 for (const [file, start] of [["HowSafe-Texas-beta", "/"], ["HowSafe-alerts", "/alerts"]]) {
   const html = `<!doctype html>
 <html lang="en"><head>
 <meta name="robots" content="noindex,nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>HowSafe Texas preview</title><style id="site-styles">${applicationStyles()}</style>
-<style id="daycare-styles" media="not all">${inlineDaycareStyles()}</style></head>
+<title>HowSafe Texas preview</title><style>${font}</style><style id="site-styles">${withoutFont(applicationStyles())}</style>
+<style id="daycare-styles" media="not all">${ink.replace(font, "")}</style></head>
 <body data-start="${start}"><noscript>Enable JavaScript to explore this local demo.</noscript>
 <script>${js}</script></body></html>`;
   await writeFile(resolve(out, file + ".html"), html);

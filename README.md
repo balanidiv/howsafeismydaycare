@@ -1,6 +1,6 @@
 # HowSafe Texas
 
-[Visit SafeDaycares](https://safedaycares.com/) · [Email alerts and Plus](https://safedaycares.com/alerts#plan) · [Get help or manage billing](https://safedaycares.com/support)
+[Visit SafeDaycares](https://safedaycares.com/) · [Free violation alerts](https://safedaycares.com/alerts) · [Get help](https://safedaycares.com/support)
 
 [Try the fictional prototype](https://balanidiv.github.io/howsafeismydaycare/server/demo/) or read the [feature list](FEATURES.md). The demo runs in one browser tab. Reload to start over. No login, card, or email is required.
 
@@ -16,6 +16,6 @@ npm ci
 npm run preview -- 3000
 ```
 
-Open port 3000. Select Acorn & Finch Preschool, set up alerts, continue with the demo parent and follow the daycare. Simulate a new violation and open the record from the email. To test billing, upgrade in the demo, search Austin, and follow four more daycares.
+Open port 3000. Select Acorn & Finch Preschool, set up alerts, continue with the demo parent and follow the daycare. Simulate a new violation and open the record from the email. Search Austin and follow four more daycares for free. To add a sixth, remove a daycare first.
 
 Run `npm run preview:export` to regenerate `server/demo/index.html`. It shares the display and grading code with the server. The demo router has no database, real subscriber sessions or third-party integrations. A server build and integration tests are separate checks.

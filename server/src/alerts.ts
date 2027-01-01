@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { verifyRecipient } from "./clerk.js";
 import { transaction } from "./follows.js";
-import { FREE, PLUS, alertsConfigured, smsConfigured, EMAIL_DAILY_CAP, SUPPORT_EMAIL, publicBaseUrl } from "./config.js";
+import { FOLLOW_LIMIT, alertsConfigured, smsConfigured, EMAIL_DAILY_CAP, SUPPORT_EMAIL, publicBaseUrl } from "./config.js";
 import { twilioDelivery, stopTexts, type Sms } from "./sms.js";
 import { getPool } from "./db.js";
 import { digestEventLabel, renderViolationEmail } from "./violationEmail.js";
@@ -173,7 +173,7 @@ export async function sendAlertDigest(opts: {
     // Recheck delivery preferences close to dispatch in case a parent opted out mid-run.
     const sub = (
       await db.query(
-        `SELECT id,clerk_user_id,email,delivery,phone,unsubscribe_version,pending_email_ids,paid_until>now() AS paid
+        `SELECT id,clerk_user_id,email,delivery,phone,unsubscribe_version,pending_email_ids
       FROM subscribers WHERE id=$1 AND unsubscribed_at IS NULL AND delivery<>'paused'`,
         [owner.id],
       )
@@ -190,11 +190,11 @@ export async function sendAlertDigest(opts: {
        WHERE e.alertable = true AND e.event_type='new_violation' AND e.id > ss.${watermark}
        ORDER BY retry DESC, e.id
        LIMIT $4`,
-      [sub.id, sub.paid ? PLUS : FREE, byText ? [] : (sub.pending_email_ids ?? []), DIGEST_SIZE + 1],
+      [sub.id, FOLLOW_LIMIT, byText ? [] : (sub.pending_email_ids ?? []), DIGEST_SIZE + 1],
     );
     if (!rows.length) continue;
     // Finish the previous batch before including later publications. An old
-    // batch can never restore a removed follow or a paused Plus daycare.
+    // batch can never restore a removed follow.
     const events = rows[0].retry ? rows.filter((row) => row.retry) : rows.slice(0, DIGEST_SIZE);
 
     if (byText ? !sms || textSlots <= 0 : slots <= 0) {
@@ -228,17 +228,17 @@ export async function sendAlertDigest(opts: {
         const rawUnsub = unsubscribeToken(sub.id, tokenSecret(env), sub.unsubscribe_version);
         const unsubUrl = `${base}/unsubscribe?token=${encodeURIComponent(rawUnsub)}`;
         // Verification can involve a network request. Recheck opt-in, address
-        // and current plan before saving the attempt. Never hold a lock over HTTP.
+        // and the current watchlist before saving the attempt. Never hold a lock over HTTP.
         const prepared = await db.query(
           `UPDATE subscribers SET unsubscribe_token_hash=$2, pending_email_ids=$3
            WHERE id=$1 AND email=$4 AND unsubscribe_version=$5
              AND unsubscribed_at IS NULL AND delivery IN ('email','both')
              AND $6::bigint[] <@ ARRAY(
                SELECT id FROM subscriptions WHERE subscriber_id=$1 ORDER BY id
-               LIMIT CASE WHEN subscribers.paid_until>now() THEN $7::int ELSE $8::int END
+               LIMIT $7::int
              )`,
           [sub.id, sha256Hex(rawUnsub), eventIds, sub.email, sub.unsubscribe_version,
-            events.map((e) => e.subscription_id), PLUS, FREE],
+            events.map((e) => e.subscription_id), FOLLOW_LIMIT],
         );
         if (!prepared.rowCount) continue;
         await send({

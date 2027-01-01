@@ -1,5 +1,6 @@
-import { FREE, PLUS, SMS_CONSENT, billingConfigured, smsConfigured } from "./config.js";
+import { FOLLOW_LIMIT, SMS_CONSENT, billingConfigured, smsConfigured } from "./config.js";
 import { escapeHtml as esc, layout } from "./html.js";
+import { recordAddress } from "./daycareProfile.js";
 import type { FacilityRow } from "./queries.js";
 
 export type Account = {
@@ -18,7 +19,7 @@ export type Saved = Pick<FacilityRow, "operation_number" | "operation_name" | "c
   & Partial<Pick<FacilityRow, "address_line" | "location_address">>;
 
 function address(r: Saved) {
-  if (r.location_address) return r.location_address;
+  if (r.location_address) return recordAddress(r.location_address, r.city ?? undefined);
   return r.address_line ? [r.address_line, r.city].filter(Boolean).join(", ")
     : [r.city, `Operation #${r.operation_number}`].filter(Boolean).join(" · ");
 }
@@ -28,8 +29,7 @@ const messages: Record<string, string> = {
   added: "Daycare added to your list.",
   already: "This daycare is already on your list.",
   removed: "Daycare removed.",
-  upgrade: "Your free spot is in use. Remove a daycare or upgrade to follow more.",
-  full: "All five spots are in use. Remove a daycare to make room.",
+  full: `You’re following ${FOLLOW_LIMIT} daycares. Remove one to follow another.`,
   unavailable: "This daycare is no longer available.",
   code: "Check your phone for a verification code.",
   invalid: "That code did not work. Check the number and try again.",
@@ -38,13 +38,9 @@ const messages: Record<string, string> = {
   sms: "Phone verified. Updates will go to your phone.",
   email: "Updates will go to your email.",
   both: "You’ll get both email and text alerts.",
-  activated: "Plus is active. You can now follow up to five daycares.",
   failed: "We couldn’t complete that request. Please try again later.",
 };
 function banner(code: string, env: NodeJS.ProcessEnv) {
-  if (code === "upgrade" && !billingConfigured(env)) {
-    return '<p class="alert-banner" role="status">Remove a daycare to make room on your list.</p>';
-  }
   if (!smsConfigured(env) && ["code", "invalid", "consent", "sms", "both"].includes(code)) return "";
   return Object.hasOwn(messages, code) ? `<p class="alert-banner" role="status">${messages[code]}</p>` : "";
 }
@@ -64,36 +60,26 @@ export function signingOutPage(env: NodeJS.ProcessEnv) {
   });
 }
 
-export function signInPage(env: NodeJS.ProcessEnv, q: string, returned = false, daycare?: Saved | null) {
+export function signInPage(env: NodeJS.ProcessEnv, q: string, daycare?: Saved | null) {
   const portal = new URL(env.CLERK_SIGN_IN_URL!);
   const destination = new URL("/alerts", env.PUBLIC_BASE_URL!);
   if (q) destination.searchParams.set("q", q);
-  if (returned) destination.searchParams.set("notice", "returned");
-  function login(plus: boolean) {
-    destination.hash = plus ? "plan" : "";
-    portal.searchParams.set("redirect_url", destination.toString());
-    return esc(portal.toString());
-  }
-  const plus = billingConfigured(env);
+  portal.searchParams.set("redirect_url", destination.toString());
   return layout({
-    title: "Daycare violation alerts | HowSafe",
+    title: "Free daycare violation alerts | HowSafe",
+    description: `Follow up to ${FOLLOW_LIMIT} Texas daycares for free. Get email alerts when Texas publishes new violations.`,
     env,
     alertsPage: true,
     body: `<main class="wrap alert-hub" data-signed-out>
-      <h1>Daycare violation alerts</h1>
+      <h1>Free violation alerts</h1>
+      <p class="alert-lead">Follow up to ${FOLLOW_LIMIT} daycares. We’ll ${smsConfigured(env) ? "notify you by email or text" : "email you"} when Texas publishes a new violation.</p>
       ${daycare ? `<p class="chosen-daycare"><a href="/tx/${encodeURIComponent(daycare.operation_number)}">${esc(daycare.operation_name || "Daycare #" + daycare.operation_number)}</a><br>${esc(address(daycare))}</p>` : ""}
-      <p class="alert-lead">${smsConfigured(env) ? "Get new violations by email, text message or both." : "New violations go to your verified Google email."} We check Texas records every 15 minutes.</p>
       <p class="alert-banner" data-session-status role="status" hidden></p>
       <div hidden data-switch-account>${form("logout", "Sign out", "", true)}</div>
-      ${returned ? '<p class="alert-banner">Sign in with the Google account you used at checkout to check your subscription.</p>' : ""}
       <div class="alert-panel signup">
-        <dl>
-          <div><dt>1 daycare</dt><dd>Free</dd></div>
-          ${plus ? '<div id="plan"><dt>Up to 5 daycares</dt><dd>$10/month</dd></div>' : ""}
-        </dl>
-        ${plus ? '<p class="alert-note">The paid plan renews monthly until canceled.</p>' : ""}
-        <a class="clerk-login" href="${login(returned)}"${plus && !returned ? ` data-plan-href="${login(true)}"` : ""}>Continue with Google</a>
+        <a class="clerk-login" href="${esc(portal.toString())}">Continue with Google</a>
       </div>
+      <p class="alert-note">After signing in, choose <strong>Follow</strong> to start alerts.</p>
       <p class="alert-note">By continuing, you agree to the <a href="/terms">terms of service</a>. <a href="/privacy">Privacy policy</a></p>
     </main>`,
   });
@@ -157,12 +143,8 @@ export function dashboard(opts: {
   updates: Update[];
 }) {
   const { env, account, saved, results, q, page, notice, updates } = opts;
-  const max = account.paid ? PLUS : FREE;
-  const billing = billingConfigured(env);
-  const active = Math.min(saved.length, max);
+  const max = FOLLOW_LIMIT;
   const full = saved.length >= max;
-  const pending = billing && notice === "returned" && !account.paid;
-  const canUpgrade = billing && !account.paid && !account.billing_open && !pending;
 
   function row(r: Saved, index?: number) {
     const selected = index !== undefined;
@@ -177,10 +159,7 @@ export function dashboard(opts: {
     else if (position >= 0) action = `<strong>${paused ? "Paused" : "Following"}</strong>`;
     else if (!full) action = form("add", "Follow", field, false, description);
 
-    const status =
-      selected && saved.length > FREE
-        ? `<span>${paused ? "Paused" : index === 0 ? "Free spot" : "Plus"}</span>`
-        : "";
+    const status = selected && paused ? "<span>Paused</span>" : "";
     return `<li><div><a href="/tx/${encodeURIComponent(number)}">${esc(name)}</a>
       <small><span>${esc(address(r))}</span>${status}</small></div>
       ${action}</li>`;
@@ -200,7 +179,6 @@ export function dashboard(opts: {
   const chosen = exact && !alreadySaved;
   let searchHeading = saved.length ? "Find another daycare" : "Find a daycare";
   if (chosen) searchHeading = "Selected daycare";
-  if (!saved.length && !account.paid) searchHeading = "Follow one daycare free";
   const searchForm = `<form class="alert-search" action="/alerts#find" role="search">
       <label>Daycare name, city, ZIP or operation number<input name="q" type="search" value="${esc(exact ? "" : q)}" maxlength="150" required></label>
       <button>Search</button>
@@ -208,7 +186,7 @@ export function dashboard(opts: {
   const search = `<section class="alert-panel" id="find">
     <h2>${searchHeading}</h2>
     ${chosen ? "" : searchForm}
-    ${q && needsRoom ? `<p>All spots are in use. <a href="#following">Remove a daycare</a>${canUpgrade ? ' or <a href="#plan">upgrade to Plus</a>' : ""} to follow another.</p>` : ""}
+    ${q && needsRoom ? `<p>You’re following ${max} daycares. <a href="#following">Remove one</a> to follow another.</p>` : ""}
     ${
       q && !alreadySaved
         ? results.length
@@ -231,33 +209,19 @@ export function dashboard(opts: {
   </section>`;
   const following = saved.length
     ? `<section class="alert-panel" id="following">
-    <div class="alert-title"><h2>Daycares you follow</h2><span>${active} of ${max} ${max === 1 ? "spot" : "spots"} used</span></div>
+    <div class="alert-title"><h2>Daycares you follow</h2><span>${Math.min(saved.length, max)} of ${max} followed</span></div>
     <ul>${saved.map((r, i) => row(r, i)).join("")}</ul>
-    ${saved.length > FREE ? "<small>If Plus ends, only the first daycare stays active. Remove it to move the next one into the free spot.</small>" : ""}
   </section>`
     : "";
-  const end = account.paid_until?.toLocaleString("en-US", {
-    year: "numeric", month: "long", day: "numeric", timeZone: "America/Chicago",
-    hour: "numeric", minute: "2-digit", timeZoneName: "short",
-  });
-  const paidCopy = account.cancelling
-    ? `Plus ends ${end ? "on " + end : "at the end of your paid period"}. Your first daycare stays free.`
-    : `Follow up to five daycares. Renews at $10/month${end ? " on " + end : ""} until you cancel.`;
-  let planDetails = `<p>Check your payment status in Stripe before starting a new subscription.</p>`;
-  if (account.paid) planDetails = `<p>${paidCopy}</p>`;
-  else if (pending) planDetails = `<p role="status" data-checking-payment>Checking your payment with Stripe. This page will update automatically.</p>
-    <p><a href="/alerts?notice=returned#plan">Check payment again</a></p>`;
-  else if (canUpgrade) planDetails = `<p>Add four more daycares for $10/month. Renews monthly until you cancel in Stripe. <a href="/terms">Cancellation and refund terms</a></p>
-    ${form("upgrade", "Upgrade with Stripe")}
-    <small>Use ${esc(account.email)} at checkout.</small>`;
-  const plan = billing
+  // Only past customers need this link. No payment state affects the watchlist.
+  const legacyBilling = account.customer && billingConfigured(env)
     ? `<section class="alert-panel" id="plan">
-    <h2>SafeDaycares Plus${account.paid && !account.cancelling ? " · Active" : ""}</h2>
-    ${planDetails}
-    ${account.customer ? form("billing", account.paid ? "Manage billing or cancel Plus" : "Manage billing", "", true) : ""}
-    ${account.paid ? "<small>Removing daycares or stopping emails won’t cancel your subscription.</small>" : ""}
-    ${!canUpgrade ? '<p><a href="/support">Billing help</a></p>' : ""}
-  </section>`
+      <h2>Previous subscription</h2>
+      <p>Violation alerts are free. ${account.paid || account.billing_open
+        ? "Manage any remaining subscription separately in Stripe. Stopping alerts won’t stop billing."
+        : "You can still view your past invoices."}</p>
+      ${form("billing", "Manage billing", "", true)}
+    </section>`
     : "";
   const history = updates.length
     ? `<section class="alert-panel">
@@ -276,13 +240,12 @@ export function dashboard(opts: {
     alertsPage: true,
     body: `<main class="wrap alert-hub">
       <div class="alert-title"><h1>My daycare alerts</h1>${form("logout", "Sign out", "", true)}</div>
-      ${banner(notice === "returned" && account.paid ? "activated" : notice === "activated" ? "" : notice, env)}
+      ${banner(notice, env)}
       ${delivery(account, env)}
-      ${notice === "returned" ? plan : ""}
-      ${following}
-      ${search}
-      ${notice === "returned" ? "" : plan}
+      ${!saved.length ? `<p class="alert-lead">Follow up to ${max} daycares for free. We’ll email you when Texas publishes a new violation.</p>` : ""}
+      ${chosen ? search + following : following + search}
       ${history}
+      ${legacyBilling}
     </main>`,
   });
 }

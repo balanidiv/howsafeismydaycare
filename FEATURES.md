@@ -17,17 +17,17 @@
 - The usual weights are inspections 25%, violation frequency 20%, severity 35%, Google reviews 15% and public Reddit comments 5%. Missing sources are excluded. A C with no score is a placeholder.
 - Google reviews use the location’s overall rating once at least three ratings are available. This includes ratings without written feedback. Texas records and approved public Reddit comments use the last 730 days. See [data and scoring](server/README.md#community-evidence) for access, cost controls and matching. No live ratings or Reddit feed is enabled by default.
 
-## Accounts, billing and alerts
+## Accounts and free alerts
 
 - Browse publicly. Sign in through Google with Clerk for alerts. The verified primary email must match the verified Google address.
-- Follow one daycare free. SafeDaycares Plus adds four for $10 per month. Manage billing and cancel through Stripe. When access ends, the first daycare remains active and additional follows pause. Removing the first promotes the next.
-- Follow and remove providers, search inside the dashboard, view recent violations and unsubscribe from all email alerts. Unsubscribing does not cancel paid billing.
+- Follow up to five daycares for free. Select **Get free violation alerts**, continue with Google, then choose **Follow**. No payment is needed.
+- Follow and remove providers, search inside the dashboard, view recent violations and unsubscribe from all email alerts. Unsubscribing removes the whole list.
 - The worker checks for published changes every 15 minutes with a daily full refresh. Email covers newly recorded violations after following. The first import is silent. Publication delays, retries and email quotas can affect timing.
-- Support, privacy and terms pages explain Google sign-in, monthly renewal, cancellation, refunds and how to request help.
-- The demo simulates sign-in, billing and email with 16 fictional providers. Simulate a finding to see a recalculated grade and the shared email template. Canceling in the demo shows the end-of-term result immediately.
+- Support, privacy and terms pages explain Google sign-in, email delivery, removal and how to request help.
+- The demo simulates sign-in and email with 16 fictional providers. Simulate a finding to see a recalculated grade and the shared email template. Try all five follows, replace one or unsubscribe.
 
 ## Server operations
 
 - PostgreSQL stores the three Texas feeds. Imports check counts and IDs, guard against sudden drops, track changes and publish in a transaction. The worker checks identity and subscriptions before sending and uses retry keys.
 - Health, statewide freshness and scheduled email checks, sitemaps, structured data and read-only MCP tools support lookup, facility details and recent violations.
-- Production uses Google sign-in through Clerk, Stripe Checkout and its billing portal, Resend emails, and a scheduled worker. See [setup and verification](server/ALERTS.md). Text alerts, other states, PDF extraction and GPS radius search are outside this release.
+- Production uses Google sign-in through Clerk, Resend emails and a scheduled worker. See [setup and verification](server/ALERTS.md). Text alerts, other states, PDF extraction and GPS radius search are outside this release.

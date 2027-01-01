@@ -1,6 +1,6 @@
 import { policyPaths, renderPolicy } from "../src/policies.js";
 import { dashboard, signInPage, type Update } from "../src/alertPages.js";
-import { FREE, PLUS } from "../src/config.js";
+import { FOLLOW_LIMIT } from "../src/config.js";
 import { previewReviews } from "./previewReviews.js";
 import { escapeHtml as esc, layout } from "../src/html.js";
 import { renderAbout, renderFacilityPage, renderHome } from "../src/pages.js";
@@ -16,16 +16,12 @@ const flags = {
   TOKEN_SECRET: "demo",
   RESEND_API_KEY: "demo",
   ALERTS_FROM: "demo@example.test",
-  STRIPE_PRICE_ID: "demo",
-  STRIPE_SECRET_KEY: "demo",
-  STRIPE_WEBHOOK_SECRET: "demo",
 };
 
 export function fresh() {
   return {
     rows: seed(),
     signedIn: false,
-    paid: false,
     saved: [] as string[],
     updates: [] as Update[],
   };
@@ -34,7 +30,7 @@ function form(action: string, label: string, fields = "") {
   return `<form method="post" action="${action}">${fields}<button>${esc(label)}</button></form>`;
 }
 const notice =
-  '<aside class="demo-notice">Demo only. Fictional records. No charges or emails. <a href="/demo">Demo controls</a></aside>';
+  '<aside class="demo-notice">Demo only. Fictional records. No emails are sent. <a href="/demo">Demo controls</a></aside>';
 const back = '<p><a href="/alerts">My alerts</a></p>';
 
 export type PreviewRequest = {
@@ -59,6 +55,7 @@ export function previewRouter(
       layout({
         env,
         title,
+        inkHeader: true,
         body: `<main class="wrap alert-hub"><h1>${esc(title)}</h1><section class="alert-panel">${body}</section></main>`,
       }),
     );
@@ -82,7 +79,7 @@ export function previewRouter(
   );
   const find = (n: string) =>
     s.rows.find((r) => r.facility.operation_number === n);
-  const max = s.paid ? PLUS : FREE;
+  const max = FOLLOW_LIMIT;
   const saved = s.saved.map(find).filter((entry): entry is Entry => !!entry);
   const active = saved.slice(0, max);
   const latest = s.updates[0];
@@ -142,7 +139,7 @@ export function previewRouter(
     if (req.path === "/alerts") {
       if (!s.signedIn)
         return send(
-          signInPage(env, q, false, find(q)?.facility).replace(
+          signInPage(env, q, find(q)?.facility).replace(
             /href="https:\/\/preview\.invalid\/google[^"]*"/g,
             () => `href="/demo/google${esc(suffix)}"`,
           ),
@@ -156,8 +153,8 @@ export function previewRouter(
           account: {
             id: "demo",
             email,
-            paid: s.paid,
-            customer: s.paid,
+            paid: false,
+            customer: false,
             delivery: "email",
             verifying: false,
             phone: null,
@@ -195,7 +192,7 @@ export function previewRouter(
     if (req.path === "/unsubscribe" && s.signedIn) {
       return pageView(
         "Stop email alerts?",
-        `<p>This removes every daycare you follow. Your plan stays the same.</p>
+        `<p>This removes every daycare you follow.</p>
         ${form("/unsubscribe", "Unsubscribe from all alerts")}${back}`,
       );
     }
@@ -236,10 +233,11 @@ export function previewRouter(
       let code = "unavailable";
       if (entry && req.path.endsWith("/remove")) {
         s.saved = s.saved.filter((n) => n !== args.number);
+        s.updates = s.updates.filter((u) => u.number !== args.number);
         code = "removed";
       } else if (entry) {
         if (s.saved.includes(args.number)) code = "already";
-        else if (s.saved.length >= max) code = s.paid ? "full" : "upgrade";
+        else if (s.saved.length >= max) code = "full";
         else {
           s.saved.push(args.number);
           code = "added";
@@ -247,25 +245,6 @@ export function previewRouter(
       }
       params.set("notice", code);
       return redirect("/alerts?" + params);
-    }
-    if (req.path === "/alerts/upgrade" || req.path === "/alerts/billing") {
-      const from = new URL(req.referer || base, base);
-      const field = `<input type="hidden" name="q" value="${esc(from.searchParams.get("q"))}">`;
-      return s.paid
-        ? pageView(
-            "Manage demo plan",
-            `<p>Canceling Plus pauses all but the first daycare immediately in this demo.</p>
-        ${form("/demo/cancel", "Cancel Plus", field)}${back}`,
-          )
-        : pageView(
-            "Demo checkout",
-            `<p>SafeDaycares Plus covers five daycares for $10 per month. No card or charge in this demo.</p>
-        ${form("/demo/upgrade", "Confirm demo upgrade", field)}${back}`,
-          );
-    }
-    if (req.path === "/demo/upgrade" || req.path === "/demo/cancel") {
-      s.paid = req.path === "/demo/upgrade";
-      return redirect("/alerts" + suffix);
     }
     if (req.path === "/demo/violation") {
       const entry = find(args.number);
@@ -285,7 +264,7 @@ export function previewRouter(
       s.updates = [];
       return pageView(
         "You’re unsubscribed",
-        `<p>All daycares were removed. Your plan is unchanged.</p>${back}`,
+        `<p>All daycares were removed.</p>${back}`,
       );
     }
   }

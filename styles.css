@@ -677,14 +677,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .alert-panel h2 { font-size: 1.38rem; }
 .alert-title, .alert-panel li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .alert-title { flex-wrap: wrap; }
-.alert-panel, .alert-banner, .plus-strip { padding: clamp(16px, 4vw, 26px); margin: 20px 0; border-radius: var(--radius); }
+.alert-panel, .alert-banner { padding: clamp(16px, 4vw, 26px); margin: 20px 0; border-radius: var(--radius); }
 .alert-panel { background: var(--card); border: 1px solid var(--hair); scroll-margin-top: 74px; overflow-wrap: anywhere; }
 .alert-panel ul { padding: 0; margin: 14px 0; list-style: none; }
 .alert-panel li { border-top: 1px solid var(--hair); padding-block: 12px; }
 .alert-panel li form { flex: none; }
 .alert-panel a, .alert-panel summary { font-weight: 600; color: var(--grade-a); text-underline-offset: 3px; }
 .alert-panel summary { cursor: pointer; padding: 12px 0; }
-.alert-panel p, .plus-strip p { margin: 10px 0; }
+.alert-panel p { margin: 10px 0; }
 .alert-panel small { display: block; color: #53584f; font-size: .875rem; margin-top: 6px; }
 .alert-panel label { display: block; margin: 14px 0; font-weight: 600; }
 .alert-panel input:not([type=checkbox]) { display: block; width: 100%; margin-top: 6px; padding: 12px; font: inherit; font-weight: 400; font-size: 16px; border: 1px solid #979f97; border-radius: 10px; }
@@ -693,9 +693,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .alert-panel button, .alert-hub button { background: var(--grade-a); color: white; padding: 10px 18px; border: 0; border-radius: 6px; font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
 .alert-hub button.quiet { background: transparent; padding-inline: 2px; color: var(--grade-a); text-decoration: underline; text-underline-offset: 3px; }
 .alert-panel button:hover, .alert-hub button:hover { background: #192e24; color: white; }
-.alert-banner, .plus-strip { background: #e2eee5; color: #223b2b; }
-.plus-strip strong { font: 600 1.15rem "Outfit", sans-serif; }
-.alert-panel .plus-strip { margin-bottom: 6px; }
+.alert-banner { background: #e2eee5; color: #223b2b; }
 .alert-callout { display: block; margin-bottom: 20px; padding: 14px 18px; text-decoration: none; background: #e2eee5; color: #223b2b; border-radius: var(--radius-sm); }
 .alert-callout strong { margin-right: 8px; }
 .alert-callout:hover { text-decoration: underline; }
@@ -751,7 +749,6 @@ body:has(.chrome .rubric-link) {
 .page details summary { padding:14px 0; cursor:pointer; color:var(--grade-a); font-weight:600; }
 .page .finding { border-left:0; box-shadow:none; }
 .alert-hub .alert-panel, .page .alert-panel { background:transparent; border:0; border-top:1px solid var(--hair); border-radius:0; padding:20px 0 0; }
-.alert-hub .alert-panel .plus-strip { padding:16px 0 0; margin:6px 0; background:none; }
 .alert-title form { margin:0; }
 .directory .alert-callout { background:none; padding:12px 0; margin:0 0 14px; text-decoration:underline; text-underline-offset:4px; }
 .directory .search-block { margin-bottom:4px; }
