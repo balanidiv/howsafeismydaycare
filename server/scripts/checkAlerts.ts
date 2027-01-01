@@ -37,8 +37,12 @@ await check("Fresh statewide snapshot", async () => {
 });
 await check("Accounts, worker, imports and alert queue", async () => {
   const response = await get("/ready/alerts");
-  const { ready, checks } = await response.json();
-  const failed = ["accounts", "worker", "imports", "delivery"].filter(key => checks?.[key] !== true);
+  const { ready, checks, provider } = await response.json();
+  const live = origin.hostname === "safedaycares.com";
+  const required = ["accounts", "worker", "imports", "delivery", "reports", ...(live ? ["storage"] : [])];
+  const failed = required.filter(key => checks?.[key] !== true);
+  if (live && !provider?.configured) failed.push("Resend event signing");
+  if (provider?.failed || provider?.unconfirmed) failed.push("Resend delivery receipts");
   assert(response.ok && ready && !failed.length, "Check " + (failed.join(", ") || "worker status"));
 });
 await check("Google sign-in returns to the selected daycare", async () => {

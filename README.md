@@ -2,7 +2,7 @@
 
 [Visit Safe Daycares](https://safedaycares.com/) · [Free violation alerts](https://safedaycares.com/alerts) · [Get help](https://safedaycares.com/support)
 
-[Try the fictional prototype](https://balanidiv.github.io/howsafeismydaycare/server/demo/) or read the [feature list](FEATURES.md). The demo runs in one browser tab. Reload to start over. No login, card, or email is required.
+[Try the fictional prototype](https://safedaycares.com/demo#/tx/900001) or read the [feature list](FEATURES.md). The demo runs in one browser tab. Reload to start over. No login, card, or email is required.
 
 The [Texas server](server/README.md) contains the public directory, grades, scheduled imports, read-only MCP tools and [optional accounts and email subscriptions](server/ALERTS.md). The old GitHub Pages lookup now forwards visitors to the live Texas directory.
 

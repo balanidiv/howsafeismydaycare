@@ -73,7 +73,7 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 
 - Set the command and schedule directly on the worker service. See `server/railway.cron.json` for the equivalent settings.
 - Start: `node dist/refresh.js --scheduled` (no healthcheck)
-- Cron schedule `*/15 * * * *` checks Texas violation publication metadata every 15 minutes. Refresh on change and at the first run after 11:00 UTC every day. Unchanged polls retry pending delivery. A metadata outage falls back to the daily import.
+- Cron schedule `*/15 * * * *` checks publication dates for both Texas operations and violations every 15 minutes. Refresh on change and at the first run after 11:00 UTC every day. Unchanged polls retry pending delivery. A metadata outage falls back to the daily import.
 - One-shot: the process exits when the refresh (and optional digest) finishes
 
 ### Environment
@@ -86,6 +86,9 @@ For a release, deploy the same tested commit to both `web` and `refresh-cron`. C
 | `SODA_APP_TOKEN` | no | Socrata app token; polite `$limit`/`$offset` still applies |
 | `RESEND_API_KEY` | no | If unset (or `ALERTS_FROM` unset), alerts stay dark |
 | `ALERTS_FROM` | no | Verified Resend from, e.g. `Alerts <alerts@yourdomain>` |
+| `RESEND_WEBHOOK_SECRET` | production web | Endpoint signing secret for `/hooks/resend`. See [receipt checks](ALERTS.md#email-and-scheduled-checks). |
+| `EMAIL_DAILY_CAP` | no | Daily sending budget in UTC. Defaults to 100. Allow for other apps using the same Resend account. |
+| `DATABASE_ALERT_MB` | no | Production web checks database bytes plus PostgreSQL write-ahead logs against this decimal MB threshold. See [release checks](ALERTS.md#verify-a-release). |
 | `PORT` | no | Default `3000` |
 | `SODA_DELAY_MS` | no | Default `1000` (robots crawl-delay) |
 | `TOKEN_SECRET` | required if alerts are on | HMAC secret for unsubscribe links scoped to the current enrollment. Required at startup when `RESEND_API_KEY` and `ALERTS_FROM` are set; no `DATABASE_URL` fallback |
@@ -155,6 +158,12 @@ Run `node dist/community.js approved.json` from server after migrations. A file 
 For public Reddit comments, use `kind: "reddit"` and `sentiment` of `positive`, `mixed` or `negative`. Each item needs a distinct `sourceId`, pseudonymous `contributorKey`, `published` in UTC ISO format and an HTTPS permalink in `url`. Include one direct experience per contributor. The minimum is three contributors in the last 730 days. Exclude private communications, speculation about children and raw usernames. Legacy `kind: "review"` entries are accepted for compatibility and carry no Google weight. The importer cannot be used to set a Google average.
 
 ### Directory and daycare pages
+
+Search defaults to Austin. Adding filters without a city searches statewide. Exact city matches appear above names containing the city. Grade filtering uses stored Texas evidence before paging. Concurrent requests can share one calculation per batch. The cache expires on the next UTC day or when an import changes the record revision.
+
+The browser rounds a GPS reading to two decimal places. Address lookup sends an explicit POST through the server to the Census geocoder and returns only a rounded Texas match. Keep addresses out of request logs. Shared profile and comparison URLs contain only public operation numbers. The comparison list stays in the current browser tab. Print and share controls work without accounts.
+
+Reports accept a fixed category and operation number. Duplicates for a provider and category on the same UTC day collapse into one report. A worker emails support the oldest closed day in batches of up to 100, once per day. It deletes notified reports after 30 days. Check the state source before acting on a report.
 
 The homepage, search results and records use `src/ink.css`, `siteHeader` and `siteFooter`. The two stylesheet routes include this shared base. Keep search and records usable without JavaScript. The directory adds `src/directory.css` and `src/map.css`, and records add `src/daycare.css`. Run `npm run preview:export` after changing either page to update the standalone demo.
 

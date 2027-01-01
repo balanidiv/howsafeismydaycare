@@ -1,4 +1,5 @@
 import { alertHealth } from "./alertHealth.js";
+import { checkOperations } from "./operations.js";
 import { registerResend } from "./resendEvents.js";
 import { policyPaths, renderPolicy } from "./policies.js";
 import { directoryPins } from "./mapData.js";
@@ -357,7 +358,12 @@ if (invoked) {
       const server = app.listen(p, "0.0.0.0", () => {
         console.log(`listening on ${p}`);
       });
+      const watchdog = setInterval(() => {
+        checkOperations(getPool(), "web", process.env)
+          .catch(() => console.error("Could not check scheduled worker status"));
+      }, 10 * 60_000).unref();
       const shutdown = () => {
+        clearInterval(watchdog);
         server.close(() => {
           closePool().finally(() => process.exit(0));
         });

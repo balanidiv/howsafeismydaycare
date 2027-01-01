@@ -103,6 +103,10 @@ function facilitySearch(opts: FacilitySearch, statewide = false) {
       choices.push(alias);
       // An HHSC number can also be a ZIP code or a different site's internal ID.
       priority = `(${exact}) DESC, (${alias}) DESC, `;
+    } else if (!city) {
+      // Visiting a city should show local providers before similarly named
+      // businesses elsewhere. Keep those name matches on the following pages.
+      priority = `(upper(city) = upper($${params.length})) DESC NULLS LAST, `;
     }
     if (/^\d{5}$/.test(q) && !zip) {
       params.push(q + "%");

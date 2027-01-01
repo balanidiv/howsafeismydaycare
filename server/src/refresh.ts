@@ -1,5 +1,6 @@
 import { setTimeout as waitFor } from "node:timers/promises";
 import { recordCheck } from "./alertHealth.js";
+import { checkOperations } from "./operations.js";
 import { notifyReports } from "./recordReports.js";
 import { reconcileRecords } from "./reconcileRecords.js";
 import { closePool, getPool, withClient } from "./db.js";
@@ -173,6 +174,10 @@ export async function refreshTexas(opts: RefreshOptions = {}): Promise<RefreshRe
       }
       throw err;
     } finally {
+      if (opts.scheduled && opts.sendAlerts !== false) {
+        await checkOperations(pool, "worker", process.env)
+          .catch(() => console.error("Could not check public alert status"));
+      }
       try {
         await lockClient.query("SELECT pg_advisory_unlock($1)", [REFRESH_LOCK]);
       } catch (err) {

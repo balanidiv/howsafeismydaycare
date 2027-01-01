@@ -482,6 +482,26 @@ dbTest("non-baseline refresh emits facility_removed when a facility drops out", 
   assert.equal(flag.rows[0].removed_from_source, true);
 });
 
+dbTest("search ranks exact cities above name matches while preserving operation number priority", async () => {
+  const client = await db().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`INSERT INTO facilities
+      (operation_id, operation_number, operation_name, operation_type, city, zipcode, raw, content_hash) VALUES
+      ('921001','921001','AAA Cedar Hill School','Licensed Center','Dallas','75201','{}','test'),
+      ('921002','921002','Zebra Preschool','Licensed Center','CEDAR HILL','75104','{}','test'),
+      ('921003','75104','West Center','Licensed Center','Dallas','75201','{}','test')`);
+    const first = await searchFacilities(client, { query: "Cedar Hill", limit: 1 });
+    const next = await searchFacilities(client, { query: "cedar hill", offset: 1 });
+    assert.equal(first[0].operation_id, "921002");
+    assert.equal(next[0].operation_id, "921001");
+    assert.equal((await searchFacilities(client, { query: "75104" }))[0].operation_id, "921003");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
 dbTest("search breaks name ties consistently across pages", async () => {
   const client = await db().connect();
   try {
@@ -1335,6 +1355,58 @@ dbTest("a new finding during a same-day visit reorder alerts only for the added 
   assert.equal((await send()).sent, 0);
 });
 
+dbTest("production services check each other and alert only support, within the email budget", async () => {
+  const { checkOperations } = await import("../src/operations.js");
+  const pool = db();
+  const env = { ...alertEnv, PUBLIC_BASE_URL: "https://safedaycares.com", RAILWAY_ENVIRONMENT_NAME: "production" };
+  await pool.query("DELETE FROM alert_health; DELETE FROM email_log");
+  const messages: { to: string; text: string; idempotencyKey: string }[] = [];
+  const send = async (msg: typeof messages[number]) => {
+    messages.push(msg);
+    return "stub" + messages.length;
+  };
+  let requests = 0;
+  let healthy = true;
+  const read: typeof fetch = async (url, options) => {
+    assert.equal(url, "https://safedaycares.com/ready/alerts");
+    assert.equal(options?.redirect, "error");
+    requests++;
+    return Response.json({ ready: healthy, checks: { storage: healthy, privateData: false } },
+      { status: healthy ? 200 : 503 });
+  };
+  try {
+    await checkOperations(pool, "worker", { ...env, RAILWAY_ENVIRONMENT_NAME: "preview" }, send, read);
+    await checkOperations(pool, "worker", alertEnv, send, read);
+    assert.equal(requests, 0);
+    await pool.query("INSERT INTO alert_health(worker_configured, import_ok, delivery_ok) VALUES (true,true,true)");
+    await checkOperations(pool, "worker", env, send, read);
+    await checkOperations(pool, "web", env, send, read);
+    assert.equal(messages.length, 0);
+    assert.equal(requests, 1);
+    healthy = false;
+    await checkOperations(pool, "worker", { ...env, EMAIL_DAILY_CAP: "0" }, send, read);
+    assert.equal(messages.length, 0);
+    await checkOperations(pool, "worker", env, send, read);
+    await checkOperations(pool, "worker", env, send, read);
+    assert.equal(messages.length, 1);
+    assert.match(messages[0].text, /storage/);
+    assert.doesNotMatch(messages[0].text, /privateData/);
+    await pool.query("UPDATE alert_health SET checked_at=now()-interval '46 minutes'");
+    await checkOperations(pool, "web", env, send, read);
+    await checkOperations(pool, "web", env, send, read);
+    assert.equal(messages.length, 2);
+    assert.match(messages[1].text, /missed/);
+    assert.ok(messages.every(msg => msg.to === SUPPORT_EMAIL));
+    assert.notEqual(messages[0].idempotencyKey, messages[1].idempotencyKey);
+    await pool.query("DELETE FROM email_log");
+    await checkOperations(pool, "worker", env, send, async () => { throw Error("private error"); });
+    assert.match(messages[2].text, /HTTPS/);
+    assert.doesNotMatch(messages[2].text, /private error/);
+  } finally {
+    await pool.query("DELETE FROM alert_health; DELETE FROM email_log");
+  }
+});
+
 dbTest("alert monitoring distinguishes failed, queued, disabled and stale checks from completed polls", async () => {
   const { recordCheck } = await import("../src/alertHealth.js");
   const env = { ...alertEnv, ENABLE_SMS: "false" };
@@ -1369,6 +1441,15 @@ dbTest("alert monitoring distinguishes failed, queued, disabled and stale checks
       assert.equal((await check(503)).delivery, false);
     }
     await recordCheck(client, success, env);
+    await check(200);
+    const { alertHealth } = await import("../src/alertHealth.js");
+    assert.equal((await alertHealth(db(), { ...env, DATABASE_ALERT_MB:"1" })).checks.storage, false);
+    assert.equal((await alertHealth(db(), { ...env, DATABASE_ALERT_MB:"4100" })).checks.storage, true);
+    assert.equal((await alertHealth(db(), { ...env, DATABASE_ALERT_MB:"invalid" })).ready, false);
+    assert.equal((await alertHealth(db(), { ...env, RAILWAY_ENVIRONMENT_NAME:"production", RESEND_WEBHOOK_SECRET:"" })).ready, false);
+    await client.query("INSERT INTO record_reports(operation_number, topic, reported_on) VALUES ('1','grade',CURRENT_DATE - 3)");
+    assert.equal((await check(503)).reports, false);
+    await client.query("DELETE FROM record_reports WHERE operation_number='1'");
     await check(200);
     await client.query("UPDATE alert_health SET checked_at=now()-interval '46 minutes'");
     assert.equal((await check(503)).worker, false);
